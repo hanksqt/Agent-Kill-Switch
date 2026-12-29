@@ -10,7 +10,7 @@ MAX_NAME = 63  # octets
 MAX_NUMBER = 2**32 - 1
 
 _LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
-_NAME = re.compile(rf"(?:{_LABEL}\.)*(?![0-9]+\Z){_LABEL}")  # an IP address ends in digits
+_NAME = re.compile(rf"(?:{_LABEL}\.)*(?![0-9-]+\Z){_LABEL}")  # an IP address ends in digits
 _ID = re.compile(r"([^/]+)/([1-9][0-9]*)/([0-9a-f]{8})")
 
 

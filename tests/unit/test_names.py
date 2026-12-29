@@ -34,6 +34,7 @@ def test_a_dns_name_in_lower_case_comes_back_unchanged(text):
         "gw\u0661.corp.example",  # an Arabic digit, which \d would take
         "10.1.1.2",
         "corp.1",
+        "corp.1-2",
         f"a{LONGEST}",
     ],
 )

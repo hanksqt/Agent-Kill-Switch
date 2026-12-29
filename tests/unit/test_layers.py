@@ -32,7 +32,14 @@ OUTSIDE = {
     6: {"typer"},
     7: {"mcp", "httpx2", "a2a", "anthropic"},  # mcp brings httpx2 and its client needs one
 }
-NOT_IN_THE_CORE = {"asyncio", "socket", "ssl", "threading", "time", "os", "pathlib", "random"}
+# The core computes and nothing else, so it gets the time from outside and writes no file
+CORE = {
+    *("__future__", "abc", "bisect", "collections", "contextlib", "dataclasses", "enum"),
+    *("functools", "heapq", "itertools", "math", "operator", "typing"),
+}
+NOT_IN_THE_CORE = {"arlp.clock", "arlp.events", "arlp.jsonl", "arlp.crypto.keys", "arlp.crypto.pki"}
+# These two load arlp.lab.switches by name. Anywhere else a name in a text could be any module
+BY_NAME = {"arlp.gateway.run", "arlp.issuer.run"}
 
 
 def layer(name):
@@ -61,19 +68,26 @@ def imports(module, tree):
                 yield f"{package}.{alias.name}", node not in later
 
 
+def inside(name, modules):
+    return any(f"{name}.".startswith(f"{module}.") for module in modules)
+
+
 def forbidden(module, source):
     own, core, guard = layer(module), module.startswith("arlp.core"), module == "arlp.guard"
     outside = {name for n, names in OUTSIDE.items() if n <= own and not core for name in names}
-    found = [] if own or module == "arlp" else [f"{module} has no layer"]
+    found = [] if own or module == "arlp.__init__" else [f"{module} has no layer"]
     for name, at_the_top in imports(module, ast.parse(source)):
         top = name.partition(".")[0]
         if top == "arlp" and guard:
-            allowed = name.startswith("arlp.clock")
+            allowed = inside(name, {"arlp.clock"})
         elif top == "arlp":
             lazy = module == "arlp.cli" and layer(name) == 7 and not at_the_top
             allowed = layer(name) <= own or lazy
+            allowed &= not (core and inside(name, NOT_IN_THE_CORE))
+        elif top == "importlib":
+            allowed = module in BY_NAME or own >= 7
         elif top in sys.stdlib_module_names:
-            allowed = not (core and top in NOT_IN_THE_CORE)
+            allowed = not core or top in CORE
         else:
             allowed = top in outside
         if not allowed:
@@ -82,8 +96,8 @@ def forbidden(module, source):
 
 
 def module_name(file, source):
-    parts = file.relative_to(source).with_suffix("").parts
-    return ".".join(parts).removesuffix(".__init__")
+    """With .__init__ at the end, because dots in a relative import count from the package."""
+    return ".".join(file.relative_to(source).with_suffix("").parts)
 
 
 FILES = sorted((SOURCE / "arlp").rglob("*.py"))
@@ -109,6 +123,20 @@ def test_a_planted_import_is_found(tmp_path, name, text, culprit):
     assert forbidden(module_name(file, tmp_path), file.read_text()) == [culprit]
 
 
+def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
+    file = tmp_path / "arlp/wire/__init__.py"
+    file.parent.mkdir(parents=True)
+    file.write_text(
+        "from ..names import check_name\nfrom . import buffer\nfrom .records import x\n"
+    )
+    assert forbidden(module_name(file, tmp_path), file.read_text()) == []
+    assert [name for name, _ in imports("arlp.wire.__init__", ast.parse(file.read_text()))] == [
+        "arlp.names.check_name",
+        "arlp.wire.buffer",
+        "arlp.wire.records.x",
+    ]
+
+
 @pytest.mark.parametrize(
     ("module", "text", "found"),
     [
@@ -116,10 +144,22 @@ def test_a_planted_import_is_found(tmp_path, name, text, culprit):
         ("arlp.cli", "from arlp.lab import gen\n", ["arlp.lab.gen"]),
         ("arlp.wire.codec", "from ..core import node\n", ["arlp.core.node"]),
         ("arlp.wire.codec", "from . import buffer\n", []),
+        ("arlp.wire.__init__", "from ..http import listener\n", ["arlp.http.listener"]),
         ("arlp.core.node", "import cryptography.x509\n", ["cryptography.x509"]),
+        ("arlp.core.node", "from arlp.clock import Clock\n", ["arlp.clock.Clock"]),
+        ("arlp.core.node", "from arlp import events, jsonl\n", ["arlp.events", "arlp.jsonl"]),
+        ("arlp.core.node", "import arlp.crypto.keys\n", ["arlp.crypto.keys"]),
+        ("arlp.core.node", "from arlp.crypto.sign import verify\n", []),
+        ("arlp.core.node", "import datetime, subprocess\n", ["datetime", "subprocess"]),
+        ("arlp.core.node", "import io, enum, collections.abc\n", ["io"]),
+        ("arlp.core.node", "from arlp.wire import records\nfrom arlp import names\n", []),
         ("arlp.session.fsm", "import mcp, httpx\n", ["mcp"]),
         ("arlp.names", "import yaml\n", ["yaml"]),
         ("arlp.guard", "import asyncio\nfrom arlp.clock import Clock\n", []),
+        ("arlp.guard", "import arlp.clockwork\n", ["arlp.clockwork"]),
+        ("arlp.gateway.run", "import importlib\n", []),
+        ("arlp.gateway.app", "import importlib\n", ["importlib"]),
+        ("arlp.config", "from importlib import import_module\n", ["importlib.import_module"]),
         ("arlp.http.listener", "from arlp import gateway\n", ["arlp.gateway"]),
         ("arlp.utils", "import re\n", ["arlp.utils has no layer"]),
     ],

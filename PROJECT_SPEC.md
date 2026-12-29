@@ -913,7 +913,7 @@ An access token is a JWT with `typ` `at+jwt` (RFC 9068), signed by the token ser
 An issuer accepts security event tokens at `POST /ssf/events` (RFC 8935).
 
 1. `Content-Type` is `application/secevent+jwt`, the header `typ` is `secevent+jwt`, the signature is EdDSA or RS256, and `iss`, `iat`, `jti` and `aud` are there. The keys come from the configuration, or from the `jwks_uri` in the transmitter's metadata.
-2. `aud` MUST be the one that belongs to this transmitter: configured, or the one the transmitter assigned when the issuer created the stream.
+2. `aud` MUST be the one that belongs to this transmitter. It is always in the configuration. A transmitter like Keycloak picks it when the stream is created, and whoever creates the stream writes it there (Section 7.5).
 3. Errors are HTTP 400 with `{"err", "description"}` and one of the codes of RFC 8935: `invalid_request`, `invalid_key`, `invalid_issuer`, `invalid_audience`. Success is HTTP 202 without a body. The entry is on disk before that.
 4. An event with a `jti` that was already handled gets 202 and does nothing else.
 5. Which events stop an agent:
@@ -1515,7 +1515,7 @@ readers: [soar]               # who may ask an issuer about stops over HTTPS
 
 ### 4.11 Configuration
 
-One YAML file per program, `/etc/arlp/<role>.yaml`. Unknown keys are an error, and all problems of a file come in one message. There is no reload. A gateway needs 2 s for a restart, and then it has everything again.
+One YAML file per program, `/etc/arlp/<role>.yaml`. Unknown keys and keys that are there twice are an error, and all problems of a file come in one message. There is no reload. A gateway needs 2 s for a restart, and then it has everything again.
 
 | Key | Default | Roles | Meaning |
 |---|---|---|---|
@@ -1531,7 +1531,7 @@ One YAML file per program, `/etc/arlp/<role>.yaml`. Unknown keys are an error, a
 | `tokens.issuer`, `tokens.key` | required | gateway, sts only `tokens.issuer` | Whose tokens count. For sts the name it signs with |
 | `routes` | none | gateway | Path to `{url, kind}`, kind is `mcp` or `a2a` |
 | `state` | `/var/lib/arlp` | issuer, soar | An issuer keeps `entries.log`, `down.json` and `signals.jsonl` (events from outside that were handled) there, soar its `tickets/` |
-| `signals` | none | issuer | List of transmitters: `issuer`, `audience`, `key` or `metadata`, and `subjects`: `agents` (the subject is an agent of the token service) or a map from their IDs to agents |
+| `signals` | none | issuer | List of transmitters: `issuer`, `audience`, `key` or `metadata`, and `subjects`: `agents` (the subject is an agent of the token service) or a map from their IDs to agents. `metadata` is an https URL, or one that starts with `http://127.0.0.1` |
 | `readers` | none | issuer | Certificate names that may use `GET /v1/` |
 | `agents`, `lifetime_s`, `token_key` | required | sts | As in 4.8 |
 | `gateways` | required | tools, worker | Certificate names that the guard accepts |
@@ -1925,14 +1925,14 @@ The folders in a container are the usual ones of a Linux service (`/etc`, `/var/
 | 1 | `arlp.names`, `arlp.clock`, `arlp.events`, `arlp.jsonl` | none | |
 | 1 | `arlp.guard` | none, only the standard library | anything else of `arlp` except `arlp.clock` |
 | 2 | `arlp.wire`, `arlp.crypto` | cryptography | |
-| 3 | `arlp.core` | none directly | `asyncio`, `socket`, `ssl`, `threading`, `time`, `os`, `pathlib`, `random` |
+| 3 | `arlp.core` | none directly | `arlp.clock`, `arlp.events`, `arlp.jsonl`, `arlp.crypto.keys`, `arlp.crypto.pki`, and all of the standard library except the parts that only compute, such as `dataclasses`, `enum` and `collections`. No `asyncio`, `socket`, `ssl`, `threading`, `time`, `datetime`, `os`, `pathlib` or `random` |
 | 4 | `arlp.session`, `arlp.http`, `arlp.config`, `arlp.admin`, `arlp.ask` | httpx, uvicorn, starlette, pydantic, PyYAML | |
 | 5 | `arlp.gateway`, `arlp.issuer` | PyJWT | |
 | 6 | `arlp.cli` | typer | `arlp.lab` at the top of the file. Its lab commands import it when they run |
-| 7 | `arlp.lab` | mcp, a2a-sdk, anthropic | |
+| 7 | `arlp.lab` | mcp and its HTTP client httpx2, a2a-sdk, anthropic | |
 | 8 | `arlp.checks` | | |
 
-**What the product knows about the lab** is three hooks and nothing else: the clock is an object that is handed in, the session manager takes an optional `link` with `open(name) -> bool` and `delay(name) -> ms`, and the data plane calls a `decide` function that is normally the core's. `arlp.gateway.run` and `arlp.issuer.run` may load `arlp.lab.switches` to fill them, by name with `importlib`, and only when `ARLP_LAB=1` is set and the file has a `lab` section.
+**What the product knows about the lab** is three hooks and nothing else: the clock is an object that is handed in, the session manager takes an optional `link` with `open(name) -> bool` and `delay(name) -> ms`, and the data plane calls a `decide` function that is normally the core's. `arlp.gateway.run` and `arlp.issuer.run` may load `arlp.lab.switches` to fill them, by name with `importlib`, and only when `ARLP_LAB=1` is set and the file has a `lab` section. No other module below layer 7 imports `importlib`.
 
 These names and signatures are decided, so phases fit together. Bodies are up to the builder. All records and messages are frozen dataclasses. A module that grows past 400 lines is a sign to split it.
 
@@ -2217,8 +2217,8 @@ Together about 14 part time days. These are estimates, not promises. If time run
    4. CI with the jobs `unit` and `product` of Section 7.8 only. The other jobs come in the phase that builds their target.
    5. `names`, `clock`, `events`, `jsonl`. `Clock.steady` reads `CLOCK_BOOTTIME`. `Clock.jumped` compares the difference of both clocks with the one at the start.
    6. `crypto.keys` and `crypto.pki` from Agent-Border-Router. New: a server context that asks for a client certificate without requiring it.
-   7. `config` with strict models, unknown keys refused, all problems in one error.
-   8. `test_hygiene`: no tracked `CLAUDE.md`, nothing tracked under `.secrets/`, `run/`, `runs/`, `vendor/`, no `*.key` or `*.pem`, and no PEM private key header in any tracked file. Build that search string at runtime so the test does not find itself.
+   7. `config` with strict models, unknown keys and keys that are there twice refused, all problems in one error.
+   8. `test_hygiene`: no tracked `CLAUDE.md`, nothing tracked under `.secrets/`, `run/`, `runs/`, `vendor/`, no `*.key` or `*.pem`, no PEM private key header in any tracked file, and no file that is only 32 octets in base64, which is how `arlp key new` writes a key. Build the search strings at runtime so the test does not find itself.
 5. **Watch out for:**
    1. Python 3.14 refuses certificates that OpenSSL alone would accept. Create all extensions of Section 4.9 from the start [tested].
    2. `ssl.create_default_context` reads the environment variable `SSLKEYLOGFILE`. Use a plain `SSLContext` and set the strict flag yourself, on both sides (D35 there).

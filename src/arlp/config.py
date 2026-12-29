@@ -1,18 +1,19 @@
 """The configuration files of a gateway and an issuer (Section 4.11).
 
 Section, load and Tls are copied from Agent-Border-Router src/abr/config.py, commit 1e014c5.
-Changed: the models. What programs of the lab need is in arlp.lab.config.
+Changed: the models, and a key that is there twice is an error. What programs of the lab need is in
+arlp.lab.config.
 """
 
 from __future__ import annotations
 
+import re
 import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
-from urllib.parse import urlsplit
+from typing import Annotated, Any, Literal
 
 import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -27,7 +28,6 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_validator,
-    model_validator,
 )
 
 from arlp import in_the_lab
@@ -41,12 +41,27 @@ ARLP_PORT = 61180
 def load[T: Section](file: Path, kind: type[T]) -> T:
     """Raises OSError if it cannot be read, and ValueError with a line for each problem."""
     try:
-        return kind.model_validate(yaml.safe_load(file.read_text()))
+        return kind.model_validate(yaml.load(file.read_text(), _Loader))  # noqa: S506, a safe one
     except ValidationError as error:
         problems = _problems(error)
-    except (yaml.YAMLError, UnicodeDecodeError) as error:
+    except (yaml.YAMLError, ValueError, RecursionError) as error:
         problems = [str(error)]
     raise ValueError("\n  ".join([f"{file}:", *problems]))
+
+
+class _Loader(yaml.SafeLoader):
+    """Refuses a key that is there twice, because the second one would replace the first."""
+
+    def compose_mapping_node(self, anchor: Any) -> yaml.MappingNode:
+        node = super().compose_mapping_node(anchor)
+        seen = set()
+        for key, _ in node.value:
+            if isinstance(key, yaml.ScalarNode):
+                if key.value in seen:
+                    why = f"the key {key.value!r} is there twice"
+                    raise yaml.composer.ComposerError(None, None, why, key.start_mark)
+                seen.add(key.value)
+        return node
 
 
 def _problems(error: ValidationError) -> list[str]:
@@ -58,13 +73,21 @@ def _problems(error: ValidationError) -> list[str]:
     ]
 
 
+# Host, port and path. No user, no query, no fragment, and nothing that has to be escaped first
+_URL = re.compile(r"https://([^/:]+)(?::([0-9]+))?(?:/[!-\"$->@-~]*)?")
+
+
 def _https_url(text: str) -> str:
-    url = urlsplit(text)
-    # geturl() is something else when urlsplit has dropped a line break or an empty query
-    odd = url.geturl() != text or url.username is not None or url.query or url.fragment
-    if odd or url.scheme != "https" or url.port == 0:
+    url = _URL.fullmatch(text)
+    if not url or not 1 <= int(url[2] or 443) <= 65535:
         raise ValueError("expected a URL like https://tools-hq.corp.example:9443/mcp")
-    check_name(url.hostname or "")
+    check_name(url[1])
+    return text
+
+
+def _metadata_url(text: str) -> str:
+    """Without TLS only on the same machine, where nobody can stand in between."""
+    _https_url(re.sub(r"\Ahttp://127\.0\.0\.1(?=[:/])", "https://localhost", text))
     return text
 
 
@@ -79,19 +102,23 @@ type Milliseconds = Annotated[int, Field(strict=True, ge=1, le=2**32 - 1)]
 type PublicKey = Annotated[Ed25519PublicKey, PlainValidator(_public_key)]
 type Claim = Annotated[str, Field(pattern=r"^[!-~]{1,255}$")]  # compared octet by octet (3.2)
 type HttpsUrl = Annotated[str, AfterValidator(_https_url)]
+type MetadataUrl = Annotated[str, AfterValidator(_metadata_url)]
 type RouteName = Annotated[str, Field(pattern=r"^[a-z0-9-]+(/[a-z0-9-]+)*$")]
 
 
 @contextmanager
 def _named(file: Path) -> Iterator[None]:
-    """An SSLError does not say which file it is about."""
+    """OpenSSL does not say which file it could not use."""
     try:
         yield
-    except ssl.SSLError as error:
+    except OSError as error:
         raise ValueError(f"{file}, its key or its CA: {error}") from None
 
 
 class Section(BaseModel):
+    """Checks that need two keys belong to the later one. A check of the whole section would only
+    run when everything else is right, and then not all problems would come in one message."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
@@ -126,18 +153,20 @@ class Timers(Section):
 
     lease_ms: Milliseconds = 10_000
     interval_ms: Milliseconds = 2_000
-    margin_ms: Milliseconds = 500
+    margin_ms: Milliseconds = Field(default=500, validate_default=True)
     start_limit_ms: Milliseconds = 1_000
     report_ms: Milliseconds = 5_000
 
-    @model_validator(mode="after")
-    def _can_work(self) -> Self:
-        if self.lease_ms <= self.interval_ms + self.margin_ms:
+    @field_validator("margin_ms")
+    @classmethod
+    def _can_work(cls, margin: int, info: ValidationInfo) -> int:
+        lease, interval = info.data.get("lease_ms"), info.data.get("interval_ms")
+        if lease and interval and lease <= interval + margin:
             raise ValueError(
                 "lease_ms must be more than interval_ms and margin_ms together, "
                 "or gateways open and close all the time"
             )
-        return self
+        return margin
 
 
 class Tokens(Section):
@@ -154,16 +183,17 @@ class Transmitter(Section):
     """Who may send events to an issuer (Section 3.22)."""
 
     issuer: Claim
-    audience: Claim
+    audience: Claim  # also when the transmitter has picked it
     key: PublicKey | None = None
-    metadata: HttpsUrl | None = None  # says where the keys are
+    metadata: MetadataUrl | None = Field(default=None, validate_default=True)  # leads to the keys
     subjects: Literal["agents"] | dict[Claim, Claim]  # or a map from their IDs to agents
 
-    @model_validator(mode="after")
-    def _one_way_to_the_keys(self) -> Self:
-        if (self.key is None) == (self.metadata is None):
+    @field_validator("metadata")
+    @classmethod
+    def _one_way_to_the_keys(cls, metadata: str | None, info: ValidationInfo) -> str | None:
+        if "key" in info.data and (info.data["key"] is None) == (metadata is None):
             raise ValueError("needs either key or metadata")
-        return self
+        return metadata
 
 
 class NodeConfig(Section):
@@ -182,8 +212,6 @@ class NodeConfig(Section):
     log: Path = Path("/var/log/arlp/events.jsonl")
     lab: dict[str, Any] | None = None  # arlp.lab.switches knows what is in there
 
-    # Checked field by field, because a check of the whole model would only run when everything
-    # else is right, and then not all problems would come in one message.
     @field_validator("neighbors")
     @classmethod
     def _only_others(cls, neighbors: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:

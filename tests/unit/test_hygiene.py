@@ -12,12 +12,20 @@ from pathlib import Path, PurePath
 
 import pytest
 
+from arlp.crypto.keys import new_key, save_private
+
 ROOT = Path(__file__).parents[2]
 FOLDERS = {".claude", ".secrets", "build", "run", "runs", "vendor"}
 
 # Put together at run time, so that this file does not find itself
 SECRETS = re.compile(
-    b"|".join((b"-----BEGIN (?:[A-Z0-9]+ )*" + b"PRIVATE KEY-----", b"sk-" + b"ant-[\\w-]{20}"))
+    b"|".join(
+        (
+            b"-----BEGIN (?:[A-Z0-9]+ )*" + b"PRIVATE KEY-----",
+            b"sk-" + b"ant-[\\w-]{20}",
+            rb"\A\s*[A-Za-z0-9+/]{43}=\s*\Z",  # a file of `arlp key new`: 32 octets and no header
+        )
+    )
 )
 
 
@@ -48,8 +56,15 @@ def test_no_private_or_generated_file_is_tracked():
     assert [str(path) for path in files if is_private(path)] == []
 
 
-def test_no_tracked_file_contains_a_private_key_or_an_api_key():
+def test_secrets_are_recognized(tmp_path):
+    save_private(tmp_path / "signing", new_key())
+    assert SECRETS.search((tmp_path / "signing").read_bytes())
     assert SECRETS.search(b"-----BEGIN EC " + b"PRIVATE KEY-----")
+    assert SECRETS.search(b"key: sk-" + b"ant-" + b"x" * 20)
+    assert not SECRETS.search(b"sha256: " + b"A" * 43 + b"=")
+
+
+def test_no_tracked_file_contains_a_private_key_or_an_api_key():
     found = [
         str(path)
         for path in tracked()

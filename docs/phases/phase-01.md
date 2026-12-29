@@ -12,9 +12,10 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `src/arlp/clock.py` | The time of day, the clock that nobody can set, and whether somebody has set the first one since the start |
 | `src/arlp/events.py` | The event log, one JSON object per line. A full disk loses events, but never ends a session or a call |
 | `src/arlp/jsonl.py` | Adds lines to a file and reads the whole ones back. With `fsync` when a line has to survive a power cut |
-| `src/arlp/config.py` | The YAML files of gateways and issuers. Unknown keys are errors, and one message has all problems of a file |
+| `src/arlp/config.py` | The YAML files of gateways and issuers. Unknown keys and keys that are there twice are errors, and one message has all problems of a file |
 | `src/arlp/cli.py`, `__main__.py` | The command `arlp`, for now only with `arlp key new FILE` |
 | `src/arlp/py.typed` | Tells mypy that this package has types |
+| `src/arlp/crypto/__init__.py` | Makes `arlp.crypto` a package, nothing else |
 | `src/arlp/crypto/keys.py` | Ed25519 keys and their files |
 | `src/arlp/crypto/pki.py` | The lab CA, certificates with exactly one name, TLS 1.3 contexts for both sides, and who is on the other side |
 | `src/arlp/__init__.py` | New: `in_the_lab()`, which everything asks that makes a node weaker on purpose |
@@ -64,7 +65,7 @@ check-p1: PASS (11/11)
 
 ## Decisions
 
-D37 to D41 in [decisions.md](../decisions.md). Two of them are stricter than the plan was: a name whose last part has only digits is refused, because it could be an IP address, and a certificate for `*.corp.example` identifies nobody.
+D37 to D41 and D43 to D47 in [decisions.md](../decisions.md). Two of them are stricter than the plan was: a name whose last part has no letter is refused, because it could be an IP address, and a certificate for `*.corp.example` identifies nobody.
 
 What comes later on purpose: the job `product` in `ci.yml` will also import `arlp.guard` when Phase 6 has built it, and `arlp.config` gets a function for JSON in Phase 5, when the admin API needs it.
 
@@ -72,6 +73,12 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
 
 1. The first run in GitHub Actions failed in one test. Typer colors its help when it sees `GITHUB_ACTIONS` in the environment, even if nobody watches, so `Usage: arlp` had color codes inside. The test asks for a plain terminal now. It fails on my laptop too with `GITHUB_ACTIONS=true`.
 2. The tests of the TLS contexts passed on the first run, which says little. So I broke 57 lines of the new modules, one at a time, and looked whether a test notices. Two did not: a key file with an extra character was accepted when the strict mode of the base64 decoder was off, and nothing covered a disk that takes only half a line. Both have a test now.
+3. The review of this phase found 15 things. Four of them were bad:
+   - Python's `ssl` falls back to the common name when a server certificate has no DNS name. So a client would have talked to a server that Section 3.3 tells it to refuse.
+   - `test_hygiene.py` looked for PEM headers, and the files that `arlp key new` writes have none. I could have committed a signing key without any test noticing.
+   - `test_layers.py` counted the dots of a relative import wrong in an `__init__.py`, so `from ..http import listener` in `arlp.wire` went through.
+   - `corp.1-2` counted as the name of a node.
+4. Most of the others were about what an operator sees. A second block `neighbors` in a configuration replaced the first one without a word. A TLS key with a password made the program stop and ask for it, which nobody would see in a container. And a check of two keys was skipped when something else was wrong, so the problems came one after the other. All of them have a test that failed before the fix.
 
 ## Not proven
 

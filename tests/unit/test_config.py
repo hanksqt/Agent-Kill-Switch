@@ -150,10 +150,11 @@ def test_every_other_key_of_a_gateway(read, monkeypatch):
 
 
 def test_every_other_key_of_an_issuer(read):
+    realm = "http://127.0.0.1:8180/realms/corp"  # as in Section 7.5
     keycloak = {
-        "issuer": "https://localhost:8443/realms/corp",
+        "issuer": realm,
         "audience": "https://soc1.corp.example",
-        "metadata": "https://localhost:8443/realms/corp/.well-known/ssf-configuration",
+        "metadata": f"{realm}/.well-known/ssf-configuration",
         "subjects": {"5f0c0f5e-0000-4000-8000-000000000001": "triage"},
     }
     config = read(
@@ -165,7 +166,7 @@ def test_every_other_key_of_an_issuer(read):
     assert (soar.subjects, soar.metadata) == ("agents", None)
     assert soar.key.public_bytes_raw().hex() == GW1
     assert keycloak.key is None
-    assert keycloak.metadata.endswith("/.well-known/ssf-configuration")
+    assert keycloak.metadata == f"{realm}/.well-known/ssf-configuration"
     assert keycloak.subjects == {"5f0c0f5e-0000-4000-8000-000000000001": "triage"}
 
 
@@ -244,22 +245,33 @@ def test_a_missing_file(read, path):
         (("names", "*.corp.example"), "10.1.3.2"),
         (("tokens", "issuer"), "with space"),
         (("tokens", "issuer"), ""),
+        (("tokens", "issuer"), "x" * 256),
         (("tokens", "key"), SOC1.upper()),
         (("timers", "lease_ms"), 0),
         (("timers", "margin_ms"), -1),
         (("timers", "report_ms"), "5s"),
+        (("timers", "report_ms"), "5000"),
+        (("timers", "start_limit_ms"), True),
         (("routes", "/mcp/hq"), {"url": "https://a.example/mcp", "kind": "mcp"}),
         (("routes", "mcp//hq"), {"url": "https://a.example/mcp", "kind": "mcp"}),
         (("routes", "mcp/../hq"), {"url": "https://a.example/mcp", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://a.example/mcp", "kind": "http"}),
         (("routes", "mcp"), {"url": "http://a.example/mcp", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "http://127.0.0.1/mcp", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://10.1.21.2/mcp", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "https://A.example/mcp", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "HTTPS://a.example/mcp", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://me:secret@a.example/mcp", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://a.example/mcp?x=1", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://a.example/mcp#x", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://a.example:0/mcp", "kind": "mcp"}),
-        (("routes", "mcp"), {"url": "https://a.example:99999/mcp", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "https://a.example:65536/mcp", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "https://a.example:/mcp", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://a.example\n/mcp", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "https://a.example/m cp", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "https://a.example/mcp ", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "https://a.example/\u00fc", "kind": "mcp"}),
+        (("routes", "mcp"), {"url": "https://a.example?", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://", "kind": "mcp"}),
     ],
 )
@@ -279,12 +291,28 @@ def test_a_wrong_value_is_named(read, path, value):
         {"subjects": "everybody"},
         {"subjects": {"with space": "triage"}},
         {"audience": ""},
+        {"audience": None},  # it would have to take events that are meant for somebody else
+        {"key": None, "metadata": "soar"},
+        {"key": None, "metadata": "http://soar.corp.example/x"},
+        {"key": None, "metadata": "http://10.1.12.2/x"},
+        {"key": None, "metadata": "http://localhost/x"},
+        {"key": None, "metadata": "http://127.0.0.1:0/x"},
+        {"key": None, "metadata": "http://127.0.0.1@soar.corp.example/x"},
+        {"key": None, "metadata": "http://127.0.0.1:80@soar.corp.example/x"},
+        {"key": None, "metadata": "http://127.0.0.1.corp.example/x"},
+        {"key": None, "metadata": "ftp://127.0.0.1/x"},
     ],
 )
 def test_a_transmitter_needs_one_way_to_its_keys_and_known_subjects(read, change):
     broken = {key: value for key, value in (SOAR | change).items() if value is not None}
     with pytest.raises(ValueError, match=r"signals\.0"):
         read({"signals": [broken]}, ISSUER)
+
+
+@pytest.mark.parametrize("reader", ["SOAR.corp.example", "", 5])
+def test_a_reader_is_the_name_of_a_node(read, reader):
+    with pytest.raises(ValueError, match=r"readers\.0"):
+        read({"readers": [reader]}, ISSUER)
 
 
 def test_a_node_is_not_its_own_neighbor(read):
@@ -311,7 +339,7 @@ def test_a_lease_has_to_be_longer_than_the_interval_and_the_margin(read):
     with pytest.raises(ValueError) as error:
         read({"timers": {"lease_ms": 2500}})
     assert problems(error) == [
-        "timers: lease_ms must be more than interval_ms and margin_ms together, "
+        "timers.margin_ms: lease_ms must be more than interval_ms and margin_ms together, "
         "or gateways open and close all the time"
     ]
     assert read({"timers": {"lease_ms": 2501}}).timers.lease_ms == 2501
@@ -324,6 +352,29 @@ def test_lab_switches_need_the_lab(read, monkeypatch, value):
     with pytest.raises(ValueError) as error:
         read({"lab": {"mode": "push"}})
     assert problems(error) == ["lab: lab switches need ARLP_LAB=1 in the environment"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "text", "places"),
+    [
+        (
+            {"timers": {"lease_ms": 1000, "report": 5}},
+            GATEWAY,
+            {"timers.margin_ms", "timers.report"},
+        ),
+        (
+            {"signals": [{"issuer": "a", "audience": "b", "kee": 1, "subjects": "agents"}]},
+            ISSUER,
+            {"signals.0.metadata", "signals.0.kee"},
+        ),
+        ({"timers": {"lease_ms": 0}}, GATEWAY, {"timers.lease_ms"}),  # one problem, one line
+        ({"signals": [SOAR | {"key": "8a88"}]}, ISSUER, {"signals.0.key"}),
+    ],
+)
+def test_a_check_of_two_keys_hides_no_other_problem(read, changes, text, places):
+    with pytest.raises(ValueError) as error:
+        read(changes, text)
+    assert {line.partition(":")[0] for line in problems(error)} == places
 
 
 def test_all_problems_come_in_one_message(read):
@@ -340,15 +391,59 @@ def test_all_problems_come_in_one_message(read):
         )
     assert str(error.value).splitlines()[0].endswith("arlp.yaml:")
     places = {line.partition(":")[0] for line in problems(error)}
-    assert places == {"name", "color", "arlp.port", "timers", "neighbors.GW9.[key]", "lab"}
+    assert places == {
+        "name",
+        "color",
+        "arlp.port",
+        "timers.margin_ms",
+        "neighbors.GW9.[key]",
+        "lab",
+    }
 
 
-@pytest.mark.parametrize("content", ["", "- gw1", "name", "a: [", "\t", "name: \x00"])
+@pytest.mark.parametrize(
+    ("again", "says"),
+    [
+        ("neighbors: {gw3.corp.example: 10.1.3.2}\n", "neighbors"),
+        ('names: {db.corp.example: 10.1.3.2, "db.corp.example": 10.1.3.3}\n', "db.corp.example"),
+    ],
+)
+def test_a_key_that_is_there_twice_does_not_replace_the_first_one(folder, again, says):
+    (folder / "arlp.yaml").write_text(GATEWAY.replace("DIR", str(folder)) + again)
+    with pytest.raises(
+        ValueError, match=rf"arlp\.yaml:\n  the key '{says}' is there twice\n.*line 10"
+    ):
+        load(folder / "arlp.yaml", GatewayConfig)
+
+
+def test_a_key_that_replaces_a_merged_one_is_not_there_twice(folder):
+    text = GATEWAY.replace("DIR", str(folder)).replace("arlp: {", "arlp: &one {port: 5, ")
+    text = text.replace("https: {", "https: {<<: *one, port: 6, ")
+    (folder / "arlp.yaml").write_text(text)
+    config = load(folder / "arlp.yaml", GatewayConfig)
+    assert (config.arlp.port, config.https.port) == (5, 6)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        *("", "- gw1", "name", "a: [", "\t", "name: \x00"),
+        *("name: 2026-13-45", "name: !!int abc", "[" * 20_000, "{[a]: b}"),
+    ],
+)
 def test_a_file_that_is_no_configuration_at_all(tmp_path, content):
     file = tmp_path / "arlp.yaml"
     file.write_text(content)
     with pytest.raises(ValueError, match=r"arlp\.yaml:"):
         load(file, GatewayConfig)
+
+
+def test_a_file_cannot_run_code(tmp_path):
+    file = tmp_path / "arlp.yaml"
+    file.write_text(f"name: !!python/object/apply:os.mkdir [{tmp_path / 'ran'}]")
+    with pytest.raises(ValueError, match="could not determine a constructor"):
+        load(file, GatewayConfig)
+    assert not (tmp_path / "ran").exists()
 
 
 def test_a_file_in_another_encoding(tmp_path):
@@ -363,12 +458,15 @@ def test_a_file_that_cannot_be_read_is_another_error(tmp_path):
         load(tmp_path / "nothing.yaml", GatewayConfig)
 
 
-def test_the_tls_files_become_contexts(tmp_path, read, folder):
-    for name in ("cert.pem", "key.pem", "ca.pem"):
-        (folder / name).unlink()
+@pytest.fixture
+def certificate(tmp_path, folder):
+    """Real files in the place of the empty ones."""
     issue_leaf(create_ca(tmp_path / "ca"), "gw1.corp.example", tmp_path / "leaf")
     for name in ("cert.pem", "key.pem", "ca.pem"):
-        (tmp_path / "leaf" / name).rename(folder / name)
+        (tmp_path / "leaf" / name).replace(folder / name)
+
+
+def test_the_tls_files_become_contexts(certificate, read):
     tls = read().tls
     assert tls.client("arlp/1").check_hostname
     assert tls.server("arlp/1").verify_mode is ssl.CERT_REQUIRED
@@ -378,3 +476,11 @@ def test_the_tls_files_become_contexts(tmp_path, read, folder):
 def test_tls_files_with_other_content_are_named(read, folder):
     with pytest.raises(ValueError, match=r"cert\.pem"):
         read().tls.server("arlp/1")
+
+
+@pytest.mark.parametrize("name", ["cert.pem", "key.pem", "ca.pem"])
+def test_tls_files_that_are_gone_are_named(certificate, read, folder, name):
+    tls = read().tls
+    (folder / name).unlink()
+    with pytest.raises(ValueError, match=r"cert\.pem, its key or its CA: .*No such file"):
+        tls.client("arlp/1")
