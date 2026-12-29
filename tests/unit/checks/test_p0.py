@@ -173,6 +173,14 @@ def vpn(*networks, **more):
             ".gitignore:6:/runs/\truns/x",
             "run/x vendor/x NOT ign",
         ),
+        (
+            p0.private,
+            "and vendor/x are",
+            "git check-ignore -v --no-index .s",
+            ".gitignore:3:.secrets/\t.secrets/x\n.gitignore:5:/run/\trun/x\n"
+            ".gitignore:7:/vendor/\tvendor/x",
+            "runs/x NOT ign",
+        ),
     ],
 )
 def test_one_wrong_answer_fails_its_line(laptop, monkeypatch, check, good, command, says, bad):

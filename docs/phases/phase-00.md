@@ -118,7 +118,8 @@ D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape 
    - This page left out `make check-all` and said that two new test files were copied, and the README did not mention Agent-Border-Router.
 9. The sixth review found four. Three changes in the code went unnoticed by every test: a check that looks for its tests in all files and not only in its own, a lab network without a route, and a VPN route to a quarter of all addresses. The list of copied files above was not complete either.
 10. The seventh review found three small ones. `java` and `kramdown-rfc` could still trade places, because the spec has nothing but a value in both lines. Only three rows of Section 5.4 were compared with `pyproject.toml`, and now it is the build backend, the packages and the script too. And `git.claude_md` said "NOT ignored" about a tracked file that `.gitignore` does name.
-11. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+11. The eighth review found one: no test had a laptop where git ignores all private folders but one.
+12. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 
