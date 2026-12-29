@@ -1,0 +1,80 @@
+# Phase 1: Project, layers, CI, keys, certificates
+
+## What it adds
+
+The small parts that everything later stands on: names, clocks, the event log, configuration files, keys and certificates. And the tests that keep the project in shape, because they read the source and fail when a module imports something from a higher layer, when a module has no test file, or when a private key gets into git. GitHub Actions runs all of it on every push.
+
+## Files
+
+| File | What for |
+|---|---|
+| `src/arlp/names.py` | Checks the name of a node, and reads and writes the ID of an entry like `soc1.corp.example/10/8a4ddf08` |
+| `src/arlp/clock.py` | The time of day, the clock that nobody can set, and whether somebody has set the first one since the start |
+| `src/arlp/events.py` | The event log, one JSON object per line. A full disk loses events, but never ends a session or a call |
+| `src/arlp/jsonl.py` | Adds lines to a file and reads the whole ones back. With `fsync` when a line has to survive a power cut |
+| `src/arlp/config.py` | The YAML files of gateways and issuers. Unknown keys are errors, and one message has all problems of a file |
+| `src/arlp/cli.py`, `__main__.py` | The command `arlp`, for now only with `arlp key new FILE` |
+| `src/arlp/py.typed` | Tells mypy that this package has types |
+| `src/arlp/crypto/keys.py` | Ed25519 keys and their files |
+| `src/arlp/crypto/pki.py` | The lab CA, certificates with exactly one name, TLS 1.3 contexts for both sides, and who is on the other side |
+| `src/arlp/__init__.py` | New: `in_the_lab()`, which everything asks that makes a node weaker on purpose |
+| `src/arlp/checks/p1.py` | The 11 lines of `make check-p1` |
+| `tests/unit/test_layers.py` | Who may import whom. Reads the source with `ast`, also the imports inside functions, and must find three planted ones |
+| `tests/unit/test_structure.py` | Every module has its test file at the same place, and every folder is in the tree of Section 5.1 |
+| `tests/unit/test_hygiene.py` | No `CLAUDE.md`, key, certificate, API key or real IP address in a tracked file |
+| `tests/unit/test_version.py` | The version in the source is the one in `pyproject.toml` |
+| The other files in `tests/unit/` | One for each module, at the same place and with the same name |
+| `.github/workflows/ci.yml` | The jobs `unit` (lint, types, tests) and `product` (installed without the lab packages) |
+| `README.md`, `SECURITY.md` | What this is, what it does not protect against, and how to report a problem |
+| `docs/README.md` | Which document answers which question |
+| `docs/decisions.md` | D1 to D30 from the plan, and everything I decide while building |
+| `specs/phase-1/plan.md` | The plan this phase was built from |
+
+`events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, parts of `config.py`, and the checks come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top.
+
+## Run it
+
+```
+make setup
+make lint test
+uv run arlp key new /tmp/example.key
+make check-p1
+```
+
+`arlp key new` prints the public key and never overwrites a file. The last line of `make check-p1` needs `gh`, because it waits until GitHub Actions is done with the newest commit on `main`.
+
+## The gate
+
+`make check-p1` on December 28, 2026, for commit `126d4e5`:
+
+```
+PASS project.lint: ruff and mypy clean
+PASS project.tests: 289 passed
+PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
+PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
+PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
+PASS names.ids: soc1.corp.example/10/8a4ddf08 read and written, 6 broken ones refused
+PASS clock.jump: 600 ms noticed, 400 ms not
+PASS pki.strict: handshake with strict checks on both sides, TLS 1.3
+PASS pki.names: 18 certificates, each with exactly one DNS name
+PASS hygiene: nothing private is tracked
+PASS ci: last run on main succeeded
+check-p1: PASS (11/11)
+```
+
+## Decisions
+
+D37 to D41 in [decisions.md](../decisions.md). Two of them are stricter than the plan was: a name whose last part has only digits is refused, because it could be an IP address, and a certificate for `*.corp.example` identifies nobody.
+
+What comes later on purpose: the job `product` in `ci.yml` will also import `arlp.guard` when Phase 6 has built it, and `arlp.config` gets a function for JSON in Phase 5, when the admin API needs it.
+
+## Problems
+
+1. The first run in GitHub Actions failed in one test. Typer colors its help when it sees `GITHUB_ACTIONS` in the environment, even if nobody watches, so `Usage: arlp` had color codes inside. The test asks for a plain terminal now. It fails on my laptop too with `GITHUB_ACTIONS=true`.
+2. The tests of the TLS contexts passed on the first run, which says little. So I broke 57 lines of the new modules, one at a time, and looked whether a test notices. Two did not: a key file with an extra character was accepted when the strict mode of the base64 decoder was off, and nothing covered a disk that takes only half a line. Both have a test now.
+
+## Not proven
+
+1. `fsync` is tested by looking whether it is called. Nobody pulled a plug.
+2. The clock that goes on while a laptop sleeps is tested by looking which clock is read.
+3. The configuration has keys that no program reads yet, such as `routes` and `signals`. Phases 5, 6 and 10 will show whether they are right.

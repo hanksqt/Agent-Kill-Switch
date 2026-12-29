@@ -12,6 +12,7 @@ A phase is done when one full round of four steps finds nothing:
 | Phase | Document | Commit | Check | Review | CI | Fresh clone |
 |---|---|---|---|---|---|---|
 | 0 Preflight, repo, tools | [phase-00](phase-00.md) | | | | | |
+| 1 Project, layers, CI, keys, certificates | [phase-01](phase-01.md) | | | | | |
 
 ## Open
 
