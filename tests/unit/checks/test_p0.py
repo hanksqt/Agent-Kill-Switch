@@ -190,9 +190,10 @@ def test_a_default_route_in_two_halves_is_a_default_route(laptop):
     halves = [route for half in everything.subnets() for route in json.loads(vpn(str(half)))]
     laptop["ip -4 -j route show table all"] = json.dumps(halves)
     assert p0.subnet() == (True, f"{SUBNET} is free")
-    halves += json.loads(vpn("172.16.0.0/12"))
-    laptop["ip -4 -j route show table all"] = json.dumps(halves)
-    assert p0.subnet() == (False, f"{SUBNET} is used by route via tun0")
+    quarter = str(list(everything.subnets(2))[2])
+    for network in ("172.16.0.0/12", quarter):
+        laptop["ip -4 -j route show table all"] = json.dumps([*halves, *json.loads(vpn(network))])
+        assert p0.subnet() == (False, f"{SUBNET} is used by route via tun0")
 
 
 @pytest.mark.parametrize(
@@ -212,6 +213,8 @@ def test_our_own_bridge_is_no_foreign_route_but_a_vpn_next_to_it_is(laptop, more
     tunnel = {"dst": "172.20.50.0/25", "dev": "tun0"}
     laptop["ip -4 -j route show table all"] = json.dumps([*ROUTES, *bridge, tunnel])
     assert p0.subnet() == (False, f"{SUBNET} is used by route via tun0")
+    laptop["ip -4 -j route show table all"] = json.dumps(ROUTES)  # its bridge is down
+    assert p0.subnet() == (True, f"{SUBNET} is free")
 
 
 def test_without_docker_nobody_knows_whether_another_lab_runs(laptop):

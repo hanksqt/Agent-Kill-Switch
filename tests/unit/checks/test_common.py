@@ -176,6 +176,9 @@ def test_a_check_needs_every_test_that_it_names(project):
         False,
         "fine, there is no test_nine, there is no test_three",
     )
+    (project / "unit/test_y.py").write_text("def test_three():\n    pass\n")
+    common.names.cache_clear()
+    assert common.tested("fine", {"unit/test_x": "three"})()[0] is False  # it is in the other file
     common.names.cache_clear()
     (project / "unit/test_x.py").write_text(f"{GOOD}\ndef test_x():\n    assert not 'broken'\n")
     with pytest.raises(AssertionError, match="broken"):
@@ -191,6 +194,7 @@ def test_local_tests_run_once_and_each_check_looks_at_its_own(project):
         "def test_a_stop_and_more():\n    pass\n"
     )
     (project / "local/test_other.py").write_text("def test_x():\n    assert not 'broken'\n")
+    (project / "local/test_not_asked_for.py").write_text(f"{count}def test_y():\n    note()\n")
     shown = common.local_tests("test_stop", "test_other")
     assert shown("test_stop", "test_a_stop", "took {} s", runs=2)() == (True, "took 1.5 s")
     assert shown("test_stop", "test_a_stop", "took {} s")() == (False, "took 1.5 s")  # not one
@@ -198,6 +202,7 @@ def test_local_tests_run_once_and_each_check_looks_at_its_own(project):
     with pytest.raises(AssertionError, match="broken"):
         shown("test_stop", "test_a_stop", "", runs=2, also=["test_other"])()
     assert (project / "local/test_stop.runs").read_text() == "xx"
+    assert not (project / "local/test_not_asked_for.runs").exists()
 
 
 @pytest.mark.parametrize(
