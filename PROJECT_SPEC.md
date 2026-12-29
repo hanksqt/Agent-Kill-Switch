@@ -481,7 +481,7 @@ This section is the source for the Internet-Draft (Phase 13). All numbers are in
 
 ### 3.2 Names and identifiers
 
-1. A node is named by a DNS name in lower case, with at most 63 octets in total, for example `gw1.corp.example`. Names are compared octet by octet.
+1. A node is named by a DNS name in lower case, with at most 63 octets in total, for example `gw1.corp.example`. Its last label has at least one letter, so an IPv4 address is never a name. Names are compared octet by octet.
 2. A token issuer is the exact text of the `iss` claim, at most 255 octets. A subject is the exact text of the `sub` claim (an agent) or the `txn` claim (a task), at most 255 octets of printable ASCII without spaces. Nothing is normalized.
 3. Text fields are one length octet followed by that many octets, written below as "1 + n". Names and subjects are ASCII. Reasons are UTF-8 and at most 200 octets.
 4. **The ID of an entry** is `<issuer>/<number>/<first 8 hex digits of its hash>`, for example `soc1.corp.example/10/8a4ddf08`. People and programs MUST use all three parts when they ask about an entry later, because an issuer with an old disk can use a number twice (Section 3.17).
