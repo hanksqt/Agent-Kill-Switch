@@ -1,0 +1,70 @@
+"""Nothing private is ever tracked, because the repo is public."""
+
+import re
+import subprocess
+from ipaddress import ip_address
+from pathlib import Path, PurePath
+
+import pytest
+
+ROOT = Path(__file__).parents[2]
+FOLDERS = {".claude", ".secrets", "build", "run", "runs", "vendor"}
+
+# Put together at run time, so that this file does not find itself
+SECRETS = re.compile(
+    b"|".join((b"-----BEGIN (?:[A-Z0-9]+ )*" + b"PRIVATE KEY-----", b"sk-" + b"ant-[\\w-]{20}"))
+)
+
+
+def tracked():
+    done = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True)
+    return [PurePath(name) for name in done.stdout.decode().split("\0") if name]
+
+
+def is_private(path):
+    return path.name == "CLAUDE.md" or path.parts[0] in FOLDERS or path.suffix in {".key", ".pem"}
+
+
+@pytest.mark.parametrize(
+    "name", ["CLAUDE.md", "docs/CLAUDE.md", ".secrets/x", "run/lab/x", "runs/x", "a.pem", "b/c.key"]
+)
+def test_private_names_are_recognized(name):
+    assert is_private(PurePath(name))
+
+
+@pytest.mark.parametrize("name", ["src/arlp/crypto/keys.py", "docs/runbook.md", "lab/run/x"])
+def test_ordinary_names_are_not(name):
+    assert not is_private(PurePath(name))
+
+
+def test_no_private_or_generated_file_is_tracked():
+    files = tracked()
+    assert PurePath("PROJECT_SPEC.md") in files
+    assert [str(path) for path in files if is_private(path)] == []
+
+
+def test_no_tracked_file_contains_a_private_key_or_an_api_key():
+    assert SECRETS.search(b"-----BEGIN EC " + b"PRIVATE KEY-----")
+    found = [
+        str(path)
+        for path in tracked()
+        if (ROOT / path).is_file() and SECRETS.search((ROOT / path).read_bytes())
+    ]
+    assert found == []
+
+
+ADDRESS = re.compile(r"(?<![\w.-])\d{1,3}(?:\.\d{1,3}){3}(?![\w-]|\.\d)")
+VERSIONS = {"3.0.5.0", "25.0.5.1"}  # of WSL and of OpenJDK
+
+
+def test_no_tracked_file_names_a_real_address():
+    """Only private ones, loopback and those for documentation."""
+    assert ip_address(*ADDRESS.findall("ask 8.8.8" + ".8.")).is_global
+    found = {
+        (str(path), address)
+        for path in tracked()
+        if (ROOT / path).is_file()
+        for address in ADDRESS.findall((ROOT / path).read_text(errors="ignore"))
+        if address not in VERSIONS and ip_address(address).is_global
+    }
+    assert found == set()
