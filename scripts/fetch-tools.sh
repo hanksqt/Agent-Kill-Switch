@@ -86,8 +86,7 @@ keycloak() {
     echo "keycloak: already unpacked"
     return
   fi
-  rm -rf "vendor/keycloak-$KEYCLOAK_VERSION"
-  unzip -q "vendor/$KEYCLOAK_ZIP" -d vendor
+  unzip -qo "vendor/$KEYCLOAK_ZIP" -d vendor # over what an earlier try has left behind
   touch "vendor/keycloak-$KEYCLOAK_VERSION/.unpacked"
   echo "keycloak: $KEYCLOAK_VERSION unpacked"
 }
