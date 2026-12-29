@@ -35,7 +35,7 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `pyproject.toml` | New: `README.md` is the description of the package |
 | `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.12, 3.22, 4.11, 5.1, 5.2, this phase, and a sentence in Phase 12. The reasons are in `docs/decisions.md` |
 
-`events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, the checks, and parts of `config.py`, `cli.py` and `ci.yml` come from Agent-Border-Router, commit `1e014c5`. So do parts of `test_config.py`, `test_events.py`, `test_hygiene.py`, `test_keys.py` and `test_pki.py`. Each file says so at the top.
+`events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, the checks, and parts of `config.py`, `cli.py` and `ci.yml` come from Agent-Border-Router, commit `1e014c5`. So do parts of `test_cli.py`, `test_config.py`, `test_events.py`, `test_hygiene.py`, `test_keys.py` and `test_pki.py`. Each file says so at the top.
 
 ## Run it
 
@@ -54,7 +54,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 643 passed
+PASS project.tests: 655 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
@@ -128,6 +128,9 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - A file for TLS secrets that existed already kept its rights, also when everybody could read it.
    - No test noticed when a module of layer 1 was allowed to use what belongs to layer 2.
    - This page did not name all files that come from Agent-Border-Router.
+12. The ninth review found two:
+   - The layer test did not see a module that is taken out of another one, as in `from typing import sys`.
+   - `test_cli.py` did not say that parts of it come from Agent-Border-Router. I compared the functions of all files with that repo now, and it was the only one.
 
 ## Not proven
 

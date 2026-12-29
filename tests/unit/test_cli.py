@@ -1,4 +1,8 @@
-"""The commands an operator types (Section 4.12). Every phase adds its own."""
+"""The commands an operator types (Section 4.12). Every phase adds its own.
+
+How a command is called and the tests of `arlp key new` are from Agent-Border-Router
+tests/unit/test_cli.py, commit 1e014c5, with other messages.
+"""
 
 import base64
 import os

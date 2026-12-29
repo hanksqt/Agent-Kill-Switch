@@ -51,7 +51,8 @@ def layer(name):
 
 
 def imports(module, tree):
-    """Every name that a file imports, and whether this happens at the top of the file."""
+    """Every name that a file imports, or takes out of a module that it has imported, and whether
+    this happens at the top of the file."""
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     later = {
         inner
@@ -59,6 +60,13 @@ def imports(module, tree):
         if isinstance(function, functions)
         for inner in ast.walk(function)
     }
+    known = {}  # what the file calls a module, and its real name
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                whole = {".".join(parts[:n]): ".".join(parts[:n]) for n in range(1, len(parts) + 1)}
+                known |= {alias.asname: alias.name} if alias.asname else whole
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -70,6 +78,10 @@ def imports(module, tree):
                 yield f"{package}.{alias.name}", node not in later
         elif "__import__" in (getattr(node, "id", ""), getattr(node, "attr", "")):
             yield "__import__", node not in later
+        elif isinstance(node, ast.Attribute) and node.attr in LOADERS | sys.stdlib_module_names:
+            module_of_it = known.get(ast.unparse(node.value), node.attr)
+            if not f".{module_of_it}".endswith(f".{node.attr}"):  # time.time is no other module
+                yield f"{module_of_it}.{node.attr}", node not in later
 
 
 def inside(name, modules):
@@ -81,14 +93,16 @@ def forbidden(module, source):
     outside = {name for n, names in OUTSIDE.items() if n <= own and not core for name in names}
     found = [] if own or module == "arlp.__init__" else [f"{module} has no layer"]
     for name, at_the_top in imports(module, ast.parse(source)):
-        top = name.partition(".")[0]
-        if top == "arlp" and guard:
+        top, last = name.partition(".")[0], name.rpartition(".")[2]
+        if core and last in sys.stdlib_module_names - CORE:
+            allowed = False
+        elif top == "arlp" and guard:
             allowed = inside(name, {"arlp.clock"})
         elif top == "arlp":
             lazy = module == "arlp.cli" and layer(name) == 7 and not at_the_top
             allowed = layer(name) <= own or lazy
             allowed &= not core or inside(name, FOR_THE_CORE)
-        elif top in LOADERS:
+        elif LOADERS & {top, last}:
             allowed = module in BY_NAME or own >= 7
         elif top in sys.stdlib_module_names:
             allowed = not core or top in CORE
@@ -198,6 +212,27 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.gateway.run", "import runpy, pkgutil\n__import__('arlp.lab.switches')\n", []),
         ("arlp.gateway.app", "from pkgutil import resolve_name\n", ["pkgutil.resolve_name"]),
         ("arlp.gateway.app", "import runpy\n", ["runpy"]),
+        # A module can also be taken out of another one that has imported it
+        (
+            "arlp.gateway.app",
+            "from builtins import __import__ as load\n",
+            ["builtins.__import__"],
+        ),
+        ("arlp.gateway.app", "from pyclbr import importlib as i\n", ["pyclbr.importlib"]),
+        ("arlp.gateway.app", "import pyclbr as p\np.importlib\n", ["pyclbr.importlib"]),
+        ("arlp.gateway.app", "import inspect\ninspect.importlib.util\n", ["inspect.importlib"]),
+        ("arlp.gateway.run", "from pyclbr import importlib\n", []),
+        ("arlp.gateway.app", "from contextlib import os\n", []),
+        ("arlp.core.node", "from typing import sys\n", ["typing.sys"]),
+        ("arlp.core.node", "from arlp.names import time\n", ["arlp.names.time"]),
+        ("arlp.core.node", "import contextlib as c\nc.os.environ\n", ["contextlib.os"]),
+        (
+            "arlp.core.node",
+            "import collections.abc\ncollections.abc.sys\n",
+            ["collections.abc.sys"],
+        ),
+        ("arlp.core.node", "import typing, enum\ntyping.cast(int, 5)\nenum.auto()\n", []),
+        ("arlp.core.node", "from bisect import bisect\nreport.time\n", []),
         ("arlp.gateway.app", "__import__('arlp.lab.switches')\n", ["__import__"]),
         ("arlp.gateway.app", "import builtins\nbuiltins.__import__('x')\n", ["__import__"]),
         ("arlp.core.node", "time = __import__('time')\n", ["__import__"]),
