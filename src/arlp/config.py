@@ -87,8 +87,10 @@ def _problems(error: ValidationError) -> list[str]:
     ]
 
 
-# Host, port and path. No user, no query, no fragment, and nothing that has to be escaped first
-_URL = re.compile(r"https://([^/:]+)(?::([0-9]+))?(?:/[!-\"$->@-~]*)?")
+# Host, port and the letters of a path (RFC 3986, Section 3.3). No user, no query, no fragment
+_URL = re.compile(
+    r"https://([^/:]+)(?::([0-9]+))?(?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*)?"
+)
 
 
 def _https_url(text: str) -> str:

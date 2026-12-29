@@ -121,7 +121,7 @@ def test_every_other_key_of_a_gateway(read, monkeypatch):
             "timers": {
                 "lease_ms": 5000,
                 "interval_ms": 1000,
-                "margin_ms": 200,
+                "margin_ms": 1,
                 "start_limit_ms": 300,
                 "report_ms": 400,
             },
@@ -139,7 +139,7 @@ def test_every_other_key_of_a_gateway(read, monkeypatch):
     assert config.timers.model_dump() == {
         "lease_ms": 5000,
         "interval_ms": 1000,
-        "margin_ms": 200,
+        "margin_ms": 1,
         "start_limit_ms": 300,
         "report_ms": 400,
     }
@@ -148,6 +148,28 @@ def test_every_other_key_of_a_gateway(read, monkeypatch):
     assert (config.routes["mcp/hq"].kind, config.routes["a2a/worker"].kind) == ("mcp", "a2a")
     assert (config.admin_socket, config.log) == (Path("admin.sock"), Path("events.jsonl"))
     assert config.lab == {"mode": "poll"}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        # RFC 3986, Section 3.3. A percent sign stands before two hex digits
+        "https://tools-hq.corp.example/a/B9-._~!$&'()*+,;=:@/%2F%c3/",
+        "https://tools-hq.corp.example",
+        "https://tools-hq.corp.example:1/mcp",
+        "https://tools-hq.corp.example:65535/mcp",
+    ],
+)
+def test_a_url_may_have_any_port_and_every_letter_of_a_path(read, url):
+    config = read({"routes": {"mcp": {"url": url, "kind": "mcp"}}})
+    assert config.routes["mcp"].url == url
+
+
+def test_nobody_changes_a_configuration_after_it_was_checked(read):
+    config = read()
+    for section, name in ((config, "name"), (config.timers, "lease_ms"), (config.arlp, "port")):
+        with pytest.raises(ValueError, match="frozen"):
+            setattr(section, name, getattr(section, name))
 
 
 def test_every_other_key_of_an_issuer(read):
@@ -275,6 +297,11 @@ def test_a_missing_file(read, path):
         (("routes", "mcp"), {"url": "https://a.example/m cp", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://a.example/mcp ", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://a.example/\u00fc", "kind": "mcp"}),
+        # Whoever sends one of these has to escape it first, and then the path is another one
+        *(
+            (("routes", "mcp"), {"url": f"https://a.example/{path}", "kind": "mcp"})
+            for path in [*'"<>[]\\^`{|}', "%", "%4", "%4g"]
+        ),
         (("routes", "mcp"), {"url": "https://a.example?", "kind": "mcp"}),
         (("routes", "mcp"), {"url": "https://", "kind": "mcp"}),
     ],

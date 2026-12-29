@@ -27,4 +27,4 @@ class EventLog:
             self._stream.write(json.dumps(line, default=str) + "\n")
             self._stream.flush()
         except OSError as error:  # a full disk must not end sessions or calls
-            _log.warning("the event %s is lost: %s", event, error)
+            _log.warning("could not write the event %s: %s", event, error)

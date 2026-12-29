@@ -1,5 +1,6 @@
 """Files with one JSON object per line."""
 
+import errno
 import os
 import resource
 import stat
@@ -62,27 +63,58 @@ def test_others_cannot_read_the_file(tmp_path):
     assert stat.S_IMODE((tmp_path / "signals.jsonl").stat().st_mode) == 0o600
 
 
-@pytest.mark.parametrize("wanted", [False, True])
+def test_nothing_stays_open(tmp_path):
+    before = len(os.listdir("/proc/self/fd"))
+    for number in range(20):
+        jsonl.write(tmp_path / "signals.jsonl", [number], fsync=True)
+    assert len(os.listdir("/proc/self/fd")) < before + 10
+
+
+@pytest.mark.parametrize("wanted", [None, False, True])
 def test_the_disk_confirms_only_when_asked(tmp_path, monkeypatch, wanted):
     """First the file, then the folder with its name. Without it, a new file could be gone."""
     synced = []
     monkeypatch.setattr(os, "fsync", lambda fd: synced.append(os.readlink(f"/proc/self/fd/{fd}")))
     file = tmp_path.resolve() / "signals.jsonl"
-    jsonl.write(file, [1], fsync=wanted)
+    jsonl.write(file, [1], **({} if wanted is None else {"fsync": wanted}))
     assert synced == ([str(file), str(file.parent)] if wanted else [])
 
 
 @pytest.mark.parametrize(
-    ("room", "error"), [(0, "File too large"), (10, "No space left on device")]
+    ("room", "error"),
+    [
+        (0, "File too large"),
+        (10, "No space left on device"),
+        (22, "No space left on device"),  # everything but the line break at the end
+    ],
 )
 def test_a_line_that_does_not_fit_on_the_disk_is_an_error(tmp_path, room, error):
-    """Also when the disk still takes a part of it, which is no error to the system."""
+    """Also when the disk still takes a part of it, which is no error to the system. The line is
+    in the file only once, after the write that said so."""
     file = tmp_path / "signals.jsonl"
+    jsonl.write(file, [{"jti": "a"}])
+    size = file.stat().st_size
     before = resource.getrlimit(resource.RLIMIT_FSIZE)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (room, before[1]))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size + room, before[1]))
     try:
         with pytest.raises(OSError, match=error):
             jsonl.write(file, [{"jti": "a long one"}])
     finally:
         resource.setrlimit(resource.RLIMIT_FSIZE, before)
-    assert file.stat().st_size == room
+    assert file.stat().st_size == size
+    jsonl.write(file, [{"jti": "a long one"}])
+    assert file.stat().st_size == size + 23
+    assert list(jsonl.read(file)) == [{"jti": "a"}, {"jti": "a long one"}]
+
+
+def test_a_line_that_the_disk_did_not_confirm_is_taken_out_again(tmp_path, monkeypatch):
+    def broken(_):
+        raise OSError(errno.EIO, "Input/output error")
+
+    file = tmp_path / "signals.jsonl"
+    jsonl.write(file, [{"jti": "a"}])
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", broken)
+        with pytest.raises(OSError, match="Input/output error"):
+            jsonl.write(file, [{"jti": "b"}], fsync=True)
+    assert list(jsonl.read(file)) == [{"jti": "a"}]

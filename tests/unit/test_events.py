@@ -42,12 +42,26 @@ def test_an_event_is_in_the_file_as_soon_as_it_is_written(tmp_path):
 
 
 def test_a_full_disk_does_not_stop_anything(caplog):
-    class Full(io.StringIO):
-        def flush(self):
-            raise OSError(errno.ENOSPC, "No space left on device")
+    """Python keeps the line, so it is often written with a later one. We don't call it lost."""
 
-    EventLog("gw1.corp.example", Full()).write("session_up")
-    assert "the event session_up is lost: [Errno 28] No space left on device" in caplog.text
+    class Disk(io.BytesIO):
+        full = True
+
+        def write(self, octets):
+            if self.full:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return super().write(octets)
+
+    disk = Disk()
+    log = EventLog("gw1.corp.example", io.TextIOWrapper(io.BufferedWriter(disk)))
+    log.write("session_up")
+    assert caplog.messages == [
+        "could not write the event session_up: [Errno 28] No space left on device"
+    ]
+    disk.full = False
+    log.write("session_down")
+    lines = disk.getvalue().splitlines()
+    assert [json.loads(line)["event"] for line in lines] == ["session_up", "session_down"]
 
 
 def test_values_that_json_does_not_know_are_written_as_text():

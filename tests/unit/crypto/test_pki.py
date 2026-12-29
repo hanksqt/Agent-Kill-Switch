@@ -254,6 +254,18 @@ def test_private_keys_are_only_readable_by_the_owner(lab):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+def test_a_new_ca_or_leaf_gets_a_new_folder_and_replaces_nothing(tmp_path):
+    ca = create_ca(tmp_path / "run/pki/ca")
+    issue_leaf(ca, GW1, tmp_path / "run/lab/gw1/tls")
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*.pem")}
+    assert len(before) == 5
+    with pytest.raises(FileExistsError):
+        create_ca(tmp_path / "run/pki/ca")
+    with pytest.raises(FileExistsError):
+        issue_leaf(ca, GW2, tmp_path / "run/lab/gw1/tls")
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*.pem")} == before
+
+
 def test_the_key_of_the_ca_is_not_next_to_a_leaf(lab):
     assert {path.name for path in (lab / GW1).iterdir()} == {"cert.pem", "key.pem", "ca.pem"}
     assert (lab / GW1 / "key.pem").read_bytes() != (lab / "ca" / "key.pem").read_bytes()
@@ -267,14 +279,19 @@ def test_certificates_have_every_extension_and_the_lifetimes_of_section_4_9(lab)
     def value(kind, certificate=leaf):
         return certificate.extensions.get_extension_for_class(kind).value
 
+    def uses(certificate):
+        names = "digital_signature content_commitment key_encipherment data_encipherment"
+        names += " key_agreement key_cert_sign crl_sign"  # two more exist only with key_agreement
+        return [name for name in names.split() if getattr(value(x509.KeyUsage, certificate), name)]
+
     assert ca.subject.rfc4514_string() == "CN=Agent-Kill-Switch Lab CA"
     assert value(x509.BasicConstraints, ca) == x509.BasicConstraints(ca=True, path_length=0)
-    assert value(x509.KeyUsage, ca).key_cert_sign and value(x509.KeyUsage, ca).crl_sign
+    assert uses(ca) == ["key_cert_sign", "crl_sign"]
     assert value(x509.SubjectKeyIdentifier, ca).digest
     assert ca.not_valid_after_utc - ca.not_valid_before_utc == timedelta(days=30, minutes=5)
 
     assert not value(x509.BasicConstraints).ca
-    assert value(x509.KeyUsage).digital_signature and not value(x509.KeyUsage).key_cert_sign
+    assert uses(leaf) == ["digital_signature"]
     assert set(value(x509.ExtendedKeyUsage)) == {
         ExtendedKeyUsageOID.SERVER_AUTH,
         ExtendedKeyUsageOID.CLIENT_AUTH,
@@ -288,6 +305,11 @@ def test_certificates_have_every_extension_and_the_lifetimes_of_section_4_9(lab)
     assert timedelta(minutes=4) < now - leaf.not_valid_before_utc < timedelta(minutes=6)
     for certificate in (ca, leaf):  # Keycloak has to be able to talk to an issuer
         assert certificate.public_key().curve.name == "secp256r1"
+        # Whoever does not understand one of these two must refuse the certificate (RFC 5280)
+        assert {extension.oid for extension in certificate.extensions if extension.critical} == {
+            x509.BasicConstraints.oid,
+            x509.KeyUsage.oid,
+        }
 
 
 def test_an_environment_variable_cannot_switch_on_key_logging(lab, tmp_path, monkeypatch):

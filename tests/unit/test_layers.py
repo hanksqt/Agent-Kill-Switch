@@ -32,13 +32,13 @@ OUTSIDE = {
     6: {"typer"},
     7: {"mcp", "httpx2", "a2a", "anthropic"},  # mcp brings httpx2 and its client needs one
 }
-# The core computes and nothing else, so it gets the time from outside and writes no file. Layer 0
-# is not for it either, because in_the_lab() reads the environment
+# The core computes and nothing else: it gets the time from outside, reads no environment and
+# writes no file. So it may only have these parts of Python, and these of arlp
 CORE = {
     *("__future__", "abc", "bisect", "collections", "contextlib", "dataclasses", "enum"),
     *("functools", "heapq", "itertools", "math", "operator", "typing"),
 }
-NOT_IN_THE_CORE = {"arlp.clock", "arlp.events", "arlp.jsonl", "arlp.crypto.keys", "arlp.crypto.pki"}
+FOR_THE_CORE = {"arlp.core", "arlp.names", "arlp.wire", "arlp.crypto.sign"}
 # These two load arlp.lab.switches by name. Anywhere else a name in a text could be any module
 BY_NAME = {"arlp.gateway.run", "arlp.issuer.run"}
 
@@ -84,7 +84,7 @@ def forbidden(module, source):
         elif top == "arlp":
             lazy = module == "arlp.cli" and layer(name) == 7 and not at_the_top
             allowed = layer(name) <= own or lazy
-            allowed &= not (core and (layer(name) == 0 or inside(name, NOT_IN_THE_CORE)))
+            allowed &= not core or inside(name, FOR_THE_CORE)
         elif top == "importlib":
             allowed = module in BY_NAME or own >= 7
         elif top in sys.stdlib_module_names:
@@ -157,6 +157,11 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.core.node", "from arlp import in_the_lab\n", ["arlp.in_the_lab"]),
         ("arlp.core.node", "from .. import in_the_lab\n", ["arlp.in_the_lab"]),
         ("arlp.core.node", "import arlp\n", ["arlp"]),
+        # Threads, processes and a clock come with it
+        ("arlp.core.node", "from arlp.guard import Guard\n", ["arlp.guard.Guard"]),
+        ("arlp.core.node", "from arlp.crypto import sign, tokens\n", ["arlp.crypto.tokens"]),
+        ("arlp.core.node", "import arlp.crypto\n", ["arlp.crypto"]),
+        ("arlp.core.node", "from . import log\nfrom .settings import Settings\n", []),
         ("arlp.crypto.pki", "from arlp import in_the_lab\n", []),
         ("arlp.core.node", "from arlp.crypto import pki\n", ["arlp.crypto.pki"]),
         ("arlp.core.node", "from arlp.crypto.sign import verify\n", []),
@@ -166,6 +171,13 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.session.fsm", "import mcp, httpx\n", ["mcp"]),
         ("arlp.session.fsm", "import jwt\n", ["jwt"]),
         ("arlp.gateway.app", "import jwt, typer\n", ["typer"]),
+        # Only the lab commands of the program may wait with an import, and only for the lab
+        (
+            "arlp.gateway.app",
+            "def run():\n    from arlp.lab import switches\n",
+            ["arlp.lab.switches"],
+        ),
+        ("arlp.cli", "def lab():\n    from arlp.checks import p0\n", ["arlp.checks.p0"]),
         ("arlp.names", "import yaml\n", ["yaml"]),
         ("arlp.guard", "import asyncio\nfrom arlp.clock import Clock\n", []),
         ("arlp.guard", "import arlp.clockwork\n", ["arlp.clockwork"]),

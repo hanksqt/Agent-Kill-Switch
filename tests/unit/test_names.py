@@ -66,6 +66,13 @@ def test_a_broken_id_is_refused(text):
         EntryId.parse(text)
 
 
+def test_an_id_can_be_looked_up_and_nobody_changes_it():
+    known = EntryId.parse("soc1.corp.example/10/8a4ddf08")
+    assert {known: "a stop"}[EntryId("soc1.corp.example", 10, "8a4ddf08")] == "a stop"
+    with pytest.raises(AttributeError):
+        known.number = 11
+
+
 def test_more_of_the_hash_is_no_better_id():
     with pytest.raises(ValueError, match="not the ID of an entry"):
         EntryId.parse("soc1.corp.example/10/8a4ddf080")

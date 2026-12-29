@@ -76,9 +76,27 @@ def test_certificate_names(monkeypatch):
     assert p1.certificate_names() == (False, "18 certificates, NOT each with exactly one DNS name")
 
 
+def jobs(**conclusions):
+    return [{"name": name, "conclusion": said} for name, said in conclusions.items()]
+
+
 @pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled", ""])
 def test_ci(monkeypatch, conclusion):
-    monkeypatch.setattr(p1, "ci_run", lambda: {"conclusion": conclusion})
+    run = {"conclusion": conclusion, "jobs": jobs(unit="success", product="success")}
+    monkeypatch.setattr(p1, "ci_run", lambda: run)
     verdict, detail = p1.ci()
     assert verdict is (conclusion == "success")
     assert detail == f"last run on main {'succeeded' if verdict else conclusion}"
+
+
+@pytest.mark.parametrize(
+    ("ran", "missing"),
+    [
+        (jobs(unit="success", model="success"), "product"),
+        (jobs(unit="skipped", product="success"), "unit"),  # GitHub calls such a run a success
+        ([], "unit product"),
+    ],
+)
+def test_a_run_without_our_jobs_proves_nothing(monkeypatch, ran, missing):
+    monkeypatch.setattr(p1, "ci_run", lambda: {"conclusion": "success", "jobs": ran})
+    assert p1.ci() == (False, f"last run on main succeeded without {missing}")

@@ -16,17 +16,22 @@ from typing import Any
 
 
 def write(file: Path, entries: Iterable[object], *, fsync: bool = False) -> None:
-    """Adds a line for each. Raises OSError if one of them is not in the file. With fsync they
-    are on the disk when it returns, so they survive a power cut too."""
+    """Adds a line for each, or raises OSError and leaves the file as it was. With fsync they are
+    on the disk when it returns, so they survive a power cut too."""
     # With a line break on both sides, no write that broke off can spoil the line before it or
     # after it. read() skips the empty lines.
     data = b"".join(b"\n" + json.dumps(entry).encode() + b"\n" for entry in entries)
     with open(file, "ab", buffering=0, opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
-        if f.write(data) != len(data):
-            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(file))
-        if fsync:
-            os.fsync(f.fileno())
-            sync_folder(file.parent)
+        before = f.tell()
+        try:
+            if f.write(data) != len(data):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(file))
+            if fsync:
+                os.fsync(f.fileno())
+                sync_folder(file.parent)
+        except OSError:
+            f.truncate(before)  # or read() could find a line that nobody counts on
+            raise
 
 
 def sync_folder(folder: Path) -> None:

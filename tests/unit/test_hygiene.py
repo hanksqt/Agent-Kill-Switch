@@ -45,8 +45,8 @@ def is_private(path):
 
 @pytest.mark.parametrize(
     "name",
-    ["CLAUDE.md", "docs/CLAUDE.md", ".secrets/x", "run/lab/x", "runs/x", "a.pem", "b/c.key"]
-    + [".env", "lab/.env.local"],
+    ["CLAUDE.md", "docs/CLAUDE.md", ".env", "lab/.env.local", "a.pem", "b/c.key"]
+    + [".claude/x", ".secrets/x", "build/x", "run/lab/x", "runs/x", "vendor/x"],
 )
 def test_private_names_are_recognized(name):
     assert is_private(PurePath(name))
@@ -57,6 +57,11 @@ def test_private_names_are_recognized(name):
 )
 def test_ordinary_names_are_not(name):
     assert not is_private(PurePath(name))
+
+
+def test_git_ignores_what_the_spec_says():
+    shown = (ROOT / "PROJECT_SPEC.md").read_text().partition("### 9.2 .gitignore")[2]
+    assert (ROOT / ".gitignore").read_text() == shown.split("```")[1].removeprefix("gitignore\n")
 
 
 def test_no_private_or_generated_file_is_tracked():

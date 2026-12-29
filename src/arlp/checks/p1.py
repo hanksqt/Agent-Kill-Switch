@@ -86,8 +86,13 @@ def certificate_names() -> tuple[bool, str]:
 
 def ci() -> tuple[bool, str]:
     run = ci_run()
-    ok = run["conclusion"] == "success"
-    return ok, f"last run on main {'succeeded' if ok else run['conclusion']}"
+    if run["conclusion"] != "success":
+        return False, f"last run on main {run['conclusion']}"
+    done = {job["name"] for job in run["jobs"] if job["conclusion"] == "success"}
+    missing = [name for name in ("unit", "product") if name not in done]
+    if missing:  # a job that was skipped does not spoil a run
+        return False, f"last run on main succeeded without {' '.join(missing)}"
+    return True, "last run on main succeeded"
 
 
 CHECKS: list[Check] = [

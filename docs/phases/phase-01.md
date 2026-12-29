@@ -68,13 +68,13 @@ check-p1: PASS (11/11)
 
 ## Decisions
 
-D37 to D41 and D43 to D47 in [decisions.md](../decisions.md). Four of them are stricter than the plan was. A name whose last part has no letter is refused, because it could be an IP address. A certificate for `*.corp.example` identifies nobody. The core may import a short list of modules and nothing else, and the audience of a transmitter always has to be in the configuration.
+D37 to D41, D43 to D47 and D58 to D60 in [decisions.md](../decisions.md). Four of them are stricter than the plan was. A name whose last part has no letter is refused, because it could be an IP address. A certificate for `*.corp.example` identifies nobody. The core may import a short list of modules and nothing else, and the audience of a transmitter always has to be in the configuration.
 
 What comes later on purpose: the job `product` in `ci.yml` will also import `arlp.guard` when Phase 6 has built it, and `arlp.config` gets a function for JSON in Phase 5, when the admin API needs it.
 
 ## Problems
 
-1. The first run in GitHub Actions failed in one test. Typer colors its help when it sees `GITHUB_ACTIONS` in the environment, even if nobody watches, so `Usage: arlp` had color codes inside. The test asks for a plain terminal now. It fails on my laptop too with `GITHUB_ACTIONS=true`.
+1. The first run in GitHub Actions failed in one test. Typer colors its help when it sees `GITHUB_ACTIONS` in the environment, even if nobody watches, so `Usage: arlp` had color codes inside. The test asks for a plain terminal now. It failed on my laptop too with `GITHUB_ACTIONS=true`, before that change.
 2. The tests of the TLS contexts passed on the first run, which says little. So I broke 57 lines of the new modules, one at a time, and looked whether a test notices. Two did not: a key file with an extra character was accepted when the strict mode of the base64 decoder was off, and nothing covered a disk that takes only half a line. Both have a test now.
 3. The review of this phase found 15 things. Four of them were bad:
    - Python's `ssl` falls back to the common name when a server certificate has no DNS name. So a client would have talked to a server that Section 3.3 tells it to refuse.
@@ -91,6 +91,14 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - The line `ci` looked at the newest run that GitHub lists under `main`, and a pull request from the `main` of a fork is listed there too. It asks for the run of our commit now.
    - Phase 12 in the spec still had the issuer remember the audience of Keycloak, which D46 had given up.
    - A wrong `metadata` got a message about the address of a tool server. The message names the two forms that are allowed now.
+7. The fourth review found seven:
+   - The core was allowed to import `arlp.guard`, and would have got threads and a clock with it. I had a list of forbidden modules there, the same mistake as in the first round with the standard library. It is a list of allowed ones now.
+   - Three changes of the spec had no row in the decisions. They are D58 to D60.
+   - `jsonl.write` could report a line as failed and leave it in the file, when only its last octet did not fit. After a second try it was there twice. The file is cut back to its old length now, also when `fsync` fails.
+   - The line `ci` was content with a run in which the jobs `unit` or `product` were missing or skipped.
+   - A URL in a configuration could have letters like `<` and `{`, which have to be escaped first. Only the ones that RFC 3986 allows in a path are left.
+   - The event log called an event lost when the disk was full, although Python often writes it later.
+   - Two rules of the tests for layers and private files could be removed without any test noticing.
 
 ## Not proven
 

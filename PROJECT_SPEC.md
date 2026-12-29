@@ -1927,7 +1927,7 @@ The folders in a container are the usual ones of a Linux service (`/etc`, `/var/
 | 1 | `arlp.names`, `arlp.clock`, `arlp.events`, `arlp.jsonl` | none | |
 | 1 | `arlp.guard` | none, only the standard library | anything else of `arlp` except `arlp.clock` |
 | 2 | `arlp.wire`, `arlp.crypto` | cryptography | |
-| 3 | `arlp.core` | none directly | Anything from `arlp` itself, `arlp.clock`, `arlp.events`, `arlp.jsonl`, `arlp.crypto.keys`, `arlp.crypto.pki`, and all of the standard library except the parts that only compute, such as `dataclasses`, `enum` and `collections`. No `asyncio`, `socket`, `ssl`, `threading`, `time`, `datetime`, `os`, `pathlib` or `random` |
+| 3 | `arlp.core` | none directly | Anything of `arlp` except `arlp.names`, `arlp.wire` and `arlp.crypto.sign`, and all of the standard library except the parts that only compute, such as `dataclasses`, `enum` and `collections`. No `asyncio`, `socket`, `ssl`, `threading`, `time`, `datetime`, `os`, `pathlib` or `random` |
 | 4 | `arlp.session`, `arlp.http`, `arlp.config`, `arlp.admin`, `arlp.ask` | httpx, uvicorn, starlette, pydantic, PyYAML | |
 | 5 | `arlp.gateway`, `arlp.issuer` | PyJWT | |
 | 6 | `arlp.cli` | typer | `arlp.lab` at the top of the file. Its lab commands import it when they run |
