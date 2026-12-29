@@ -1,0 +1,47 @@
+# local only, never committed
+CLAUDE.md
+.claude/
+.secrets/
+.env
+.env.*
+
+# generated or downloaded. results/ is committed on purpose
+run/
+runs/
+build/
+vendor/
+node_modules/
+lab/clab-arlp/
+*.key
+*.pem
+
+# captures and TLS keys, only the golden files are tracked
+*.pcap
+*.pcapng
+keys.log
+!tests/golden/*.pcap
+!tests/golden/*.pcapng
+
+# TLC
+tla/states/
+tla/*_TTrace_*
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+
+# editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
