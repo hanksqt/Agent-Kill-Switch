@@ -373,6 +373,21 @@ def test_two_issuers_never_have_the_same_key(read, text):
     assert "same key" not in str(error.value)
 
 
+def test_a_key_that_yaml_takes_for_a_number_is_compared_too(read):
+    """Without quotes, 64 digits are no text."""
+    issuers = {name: int("1" * 64) for name in ("soc1.corp.example", "soc2.corp.example")}
+    with pytest.raises(ValueError, match="have the same key"):
+        read({"issuers": issuers})
+
+
+@pytest.mark.parametrize("path", ["", "a\0b"])
+@pytest.mark.parametrize("key", ["admin_socket", "log", "state"])
+def test_a_path_that_no_file_can_have_is_a_problem(read, key, path):
+    with pytest.raises(ValueError) as error:
+        read({key: path}, ISSUER)
+    assert problems(error) == [f"{key}: not a path: {path!r}"]
+
+
 def test_a_wrong_metadata_url_is_told_both_forms(read):
     keycloak = SOAR | {"metadata": "http://localhost:8180/realms/corp"}
     del keycloak["key"]

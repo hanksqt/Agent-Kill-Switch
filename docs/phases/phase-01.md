@@ -35,7 +35,7 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `pyproject.toml` | New: `README.md` is the description of the package |
 | `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.12, 3.22, 4.11, 5.1, 5.2, this phase, and a sentence in Phase 12. The reasons are in `docs/decisions.md` |
 
-`events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, parts of `config.py`, and the checks come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top.
+`events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, the checks, and parts of `config.py`, `cli.py` and `ci.yml` come from Agent-Border-Router, commit `1e014c5`. So do parts of `test_config.py`, `test_events.py`, `test_hygiene.py`, `test_keys.py` and `test_pki.py`. Each file says so at the top.
 
 ## Run it
 
@@ -54,7 +54,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 629 passed
+PASS project.tests: 643 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
@@ -122,6 +122,12 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - Two of the checks in the configuration named only the first problem of their kind. With two pairs of issuers that share a key, the second pair only came up at the next start.
    - `arlp key new` with a closed output said nothing and left a key behind whose public part nobody had seen.
    - One change of the spec had no reason in the decisions, and two lists on this page were shorter than the numbers in front of them.
+11. The eighth review found five:
+   - YAML takes 64 digits without quotes for a number, and the search for issuers with the same key only looked at texts.
+   - `log`, `state` and `admin_socket` could be empty or contain a zero octet. The program would only have noticed when it opened them.
+   - A file for TLS secrets that existed already kept its rights, also when everybody could read it.
+   - No test noticed when a module of layer 1 was allowed to use what belongs to layer 2.
+   - This page did not name all files that come from Agent-Border-Router.
 
 ## Not proven
 

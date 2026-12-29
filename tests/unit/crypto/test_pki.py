@@ -349,6 +349,14 @@ def test_keys_are_only_logged_in_the_lab(lab, tmp_path, monkeypatch, value):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_an_older_file_with_secrets_is_closed_to_others_too(lab, tmp_path, monkeypatch):
+    monkeypatch.setenv("ARLP_LAB", "1")
+    (tmp_path / "keys.log").touch()
+    (tmp_path / "keys.log").chmod(0o644)
+    log_keys(contexts(lab)[1], tmp_path / "keys.log")
+    assert stat.S_IMODE((tmp_path / "keys.log").stat().st_mode) == 0o600
+
+
 def test_in_the_lab_the_file_gets_the_secrets_of_every_connection(lab, tmp_path, monkeypatch):
     monkeypatch.setenv("ARLP_LAB", "1")
     client, server = contexts(lab)

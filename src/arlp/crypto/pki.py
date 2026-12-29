@@ -100,6 +100,7 @@ def log_keys(context: ssl.SSLContext, file: Path) -> None:
     if not in_the_lab():
         raise PermissionError("tls_key_log is a lab switch, it needs ARLP_LAB=1")
     file.touch(mode=0o600)
+    file.chmod(0o600)  # an older one may have been open to others
     context.keylog_filename = str(file)
 
 

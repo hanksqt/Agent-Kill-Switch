@@ -182,6 +182,14 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ),
         ("arlp.cli", "def lab():\n    from arlp.checks import p0\n", ["arlp.checks.p0"]),
         ("arlp.names", "import yaml\n", ["yaml"]),
+        *(
+            (
+                f"arlp.{name}",
+                "import cryptography\nfrom arlp.crypto import keys\n",
+                ["cryptography", "arlp.crypto.keys"],
+            )
+            for name in ("names", "clock", "events", "jsonl", "guard")
+        ),
         ("arlp.guard", "import asyncio\nfrom arlp.clock import Clock\n", []),
         ("arlp.guard", "import arlp.clockwork\n", ["arlp.clockwork"]),
         ("arlp.gateway.run", "import importlib\n", []),

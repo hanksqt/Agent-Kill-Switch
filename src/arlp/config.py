@@ -117,6 +117,13 @@ def _public_key(value: object) -> Ed25519PublicKey:
     return load_public(str(value))
 
 
+def _path(value: object) -> Path:
+    if not isinstance(value, str | Path) or str(value) == "" or "\0" in str(value):
+        raise ValueError(f"not a path: {value!r}")
+    return Path(value)
+
+
+type NewPath = Annotated[Path, PlainValidator(_path)]  # of a file that may not exist yet
 type Name = Annotated[str, AfterValidator(check_name)]
 type Address = Annotated[IPv4Address, BeforeValidator(str)]  # or 10 would be 0.0.0.10
 type Port = Annotated[int, Field(strict=True, ge=1, le=65535)]
@@ -265,8 +272,8 @@ class NodeConfig(Section):
     neighbors: dict[Name, Address]
     timers: Timers = Timers()
     names: dict[Name, Address] = {}
-    admin_socket: Path = Path("/run/arlp/admin.sock")
-    log: Path = Path("/var/log/arlp/events.jsonl")
+    admin_socket: NewPath = Path("/run/arlp/admin.sock")
+    log: NewPath = Path("/var/log/arlp/events.jsonl")
     lab: dict[str, Any] | None = None  # arlp.lab.switches knows what is in there
 
     @field_validator("issuers", mode="wrap")
@@ -275,8 +282,8 @@ class NodeConfig(Section):
         """Whoever has the key of two issuers can lift the stops of both."""
         names: dict[str, list[str]] = {}
         for name, key in issuers.items() if isinstance(issuers, dict) else ():
-            if isinstance(key, str):
-                names.setdefault(key, []).append(str(name))
+            if key is not None:
+                names.setdefault(str(key), []).append(str(name))
         same = [" and ".join(both) for both in names.values() if len(both) > 1]
         return _checked(issuers, check, [f"{both} have the same key" for both in same])
 
@@ -307,7 +314,7 @@ class GatewayConfig(NodeConfig):
 
 
 class IssuerConfig(NodeConfig):
-    state: Path = Path("/var/lib/arlp")
+    state: NewPath = Path("/var/lib/arlp")
     signals: tuple[Transmitter, ...] = ()
     readers: tuple[Name, ...] = ()
 
