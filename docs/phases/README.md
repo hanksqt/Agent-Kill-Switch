@@ -13,8 +13,8 @@ The reviewer grades every finding. After a "must fix" or a "should fix" the whol
 
 | Phase | Document | Commit | Check | Review | CI | Fresh clone |
 |---|---|---|---|---|---|---|
-| 0 Preflight, repo, tools | [phase-00](phase-00.md) | | | | | |
-| 1 Project, layers, CI, keys, certificates | [phase-01](phase-01.md) | | | | | |
+| 0 Preflight, repo, tools | [phase-00](phase-00.md) | `2603ad8` | passed | passed | passed | passed |
+| 1 Project, layers, CI, keys, certificates | [phase-01](phase-01.md) | `2603ad8` | passed | passed | passed | passed |
 
 ## Open
 
