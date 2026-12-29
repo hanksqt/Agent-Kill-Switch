@@ -24,6 +24,7 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `tests/unit/test_structure.py` | Every module has its test file at the same place, and every folder is in the tree of Section 5.1 |
 | `tests/unit/test_hygiene.py` | No `CLAUDE.md`, key, certificate, API key or real IP address in a tracked file |
 | `tests/unit/test_version.py` | The version in the source is the one in `pyproject.toml` |
+| `tests/unit/checks/test_p1.py` | The lines of `make check-p1` that no other test stands behind can fail |
 | The other files in `tests/unit/` | One for each module, at the same place and with the same name |
 | `.github/workflows/ci.yml` | The jobs `unit` (lint, types, tests) and `product` (installed without the lab packages) |
 | `README.md`, `SECURITY.md` | What this is, what it does not protect against, and how to report a problem |

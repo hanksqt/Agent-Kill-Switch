@@ -1,5 +1,6 @@
 """What every phase check stands on: a test that fails, is skipped or is gone must never pass."""
 
+import ast
 import json
 import shutil
 import subprocess
@@ -65,6 +66,10 @@ def test_the_output_of_tests_that_pass(project):
     [
         ("def test_x():\n    assert 1 == 2\n", "assert 1 == 2"),
         ("import pytest\n\ndef test_x():\n    pytest.skip('later')\n", "1 skipped"),
+        (
+            f"{GOOD}\nimport pytest\n\ndef test_x():\n    pytest.skip('later')\n",
+            "2 passed, 1 skipped",
+        ),
         ("import os\n\ndef test_x():\n    os._exit(0)\n", "exit code 0"),  # it says nothing
         ("def x():\n    pass\n", "no tests ran"),
         ("import nothing_of_that_name\n", "No module named"),
@@ -182,6 +187,16 @@ def test_a_broken_dissector_is_an_error(tmp_path, monkeypatch, script, why):
             common.tshark(tmp_path / "x.pcap")
     else:
         assert common.tshark(tmp_path / "x.pcap") == "packets\n"
+
+
+@pytest.mark.parametrize(
+    "file", sorted((TESTS.parent / "src/arlp/checks").glob("*.py")), ids=lambda file: file.name
+)
+def test_no_command_of_a_check_can_keep_it_waiting_forever(file):
+    for node in ast.walk(ast.parse(file.read_text())):
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run":
+            limits = {keyword.arg for keyword in node.keywords}
+            assert "timeout" in limits, f"{file.name}:{node.lineno}"
 
 
 HEAD = "a" * 40

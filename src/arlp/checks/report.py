@@ -29,11 +29,17 @@ class Result:
 
 def spec_lines(phase: str) -> dict[str, str]:
     """The lines that `make check-pN` prints according to the spec, by the names of the checks."""
-    text = (ROOT / "PROJECT_SPEC.md").read_text().partition(f"\n### Phase {phase[1:]}: ")[2]
-    block = text.partition(f"`make check-{phase}`")[2].split("```")[1]
-    return {
+    file = ROOT / "PROJECT_SPEC.md"
+    text = file.read_text() if file.exists() else ""
+    for start in (f"\n### Phase {phase[1:]}: ", f"`make check-{phase}`", "```"):
+        text = text.partition(start)[2]
+    block = text.partition("```")[0]
+    lines = {
         match[2]: match[1] for match in re.finditer(r"^ *((?:PASS|INFO) (\S+): .+)$", block, re.M)
     }
+    if not lines:
+        raise SystemExit(f"{file.name} does not show what make check-{phase} prints")
+    return lines
 
 
 def says_the_same(line: str, shown: str) -> bool:

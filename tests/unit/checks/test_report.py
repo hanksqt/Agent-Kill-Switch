@@ -13,6 +13,7 @@ import pytest
 
 from arlp import ROOT, LabNotReady
 from arlp.checks import __main__ as command
+from arlp.checks import report
 from arlp.checks.report import run_checks, spec_lines
 
 
@@ -162,6 +163,24 @@ def test_one_phase_is_compared_with_its_lines_in_the_spec(monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "arlp.checks.p0", other)
     assert command.main(["p0"]) == 1
     assert "(the spec shows: PASS port: 61180 is outside" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        None,
+        "",
+        "\n### Phase 0, Preflight\n`make check-p0`\n```\nPASS a: x\n```\n",
+        "\n### Phase 0: Preflight\n`make check-p1`\n```\nPASS a: x\n```\n",
+        "\n### Phase 0: Preflight\n`make check-p0` prints 18 lines\n",
+    ],
+)
+def test_a_spec_without_the_lines_of_a_phase_is_named(tmp_path, monkeypatch, text):
+    if text is not None:
+        (tmp_path / "PROJECT_SPEC.md").write_text(text)
+    monkeypatch.setattr(report, "ROOT", tmp_path)
+    with pytest.raises(SystemExit, match="^PROJECT_SPEC.md does not show what make check-p0 pri"):
+        command.main(["p0"])
 
 
 @pytest.mark.parametrize("phase", command.phases())

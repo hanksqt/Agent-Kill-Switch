@@ -22,7 +22,8 @@ def phases() -> list[str]:
 def run_all(names: list[str]) -> int:
     """Each phase in a process of its own: what a phase has started ends with it."""
     codes = {
-        name: subprocess.run([sys.executable, "-m", "arlp.checks", name]).returncode
+        # No limit here, because every command of a phase has one
+        name: subprocess.run([sys.executable, "-m", "arlp.checks", name], timeout=None).returncode
         for name in names
     }
     bad = {name: code for name, code in codes.items() if code}

@@ -1,8 +1,8 @@
 """Phase 0: the laptop is ready, the outside tools are here, and private files stay private.
 
 Copied from Agent-Border-Router src/abr/checks/p0.py, commit 1e014c5. Changed: names and addresses
-of this lab, one tool instead of two, every route of a device counts, and the items source,
-git.remote and node are new.
+of this lab, one tool instead of two, every route in every table counts, a newer Java, packages
+that nobody asked for are noticed, and the items source, git.remote and node are new.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import json
 import os
 import platform
 import re
-import subprocess
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from socket import create_connection, create_server
@@ -124,7 +123,8 @@ def labs() -> tuple[bool, str]:
 def subnet() -> tuple[bool, str]:
     ids = sh("docker", "network", "ls", "-q").split()
     bridges = ids and sh("docker", "network", "inspect", *ids)
-    reachable = sh("ip", "-j", "route")
+    # Without `table all`, ip shows only the main table, and some VPNs have one of their own
+    reachable = sh("ip", "-4", "-j", "route", "show", "table", "all")
     if not bridges or not reachable:
         return False, f"{LAB_SUBNET}: not known, docker network or ip route gives no answer"
     networks = routes(reachable)
@@ -169,7 +169,9 @@ def java() -> tuple[bool, str]:
     major = find(r"^\S+ (\d+)", sh("java", "--version"))
     if not major:
         return False, "not found: sudo apt-get install -y default-jre-headless"
-    return int(major) >= 11, major  # TLC needs Java 11
+    if int(major) < 21:  # TLC would be content with 11, but Keycloak in Phase 12 is not
+        return False, f"{major}, need 21 or newer"
+    return True, major
 
 
 def kramdown() -> tuple[bool, str]:
@@ -189,12 +191,14 @@ def tools() -> tuple[bool, str]:
 
 def python() -> tuple[bool, str]:
     uv, version = find(r"^uv (\S+)", sh("uv", "--version")), platform.python_version()
-    # --inexact: packages of the optional groups may be there or not
-    command = ["uv", "sync", "--locked", "--all-extras", "--check", "--inexact"]
-    done = subprocess.run(command, capture_output=True, cwd=ROOT)
-    clean = done.returncode == 0
-    detail = f"uv {uv}, Python {version}, uv sync {'clean' if clean else 'NOT clean'}"
-    return uv == UV and version == PYTHON and clean, detail
+    command = ("uv", "sync", "--locked", "--all-extras", "--check")
+    # As after make setup, or with the tools for the draft on top. Any other package is one too many
+    clean = any(sh(*command, *more, failed="?") != "?" for more in ((), ("--group", "draft")))
+    detail = f"uv {uv}, Python {version}, uv sync"
+    return (
+        uv == UV and version == PYTHON and clean,
+        f"{detail} clean" if clean else f"{detail} NOT clean, run make setup",
+    )
 
 
 def source() -> tuple[bool, str]:
@@ -222,9 +226,10 @@ def remote() -> tuple[bool, str]:
 
 
 def ignored_by_us(*paths: str) -> set[str]:
-    """The paths that .gitignore keeps out. A setting of this laptop would not help others."""
-    lines = sh("git", "check-ignore", "-v", *paths).splitlines()
-    return {line.partition("\t")[2] for line in lines if line.startswith(".gitignore:")}
+    """The paths that .gitignore keeps out. A setting of this laptop would not help others, and a
+    pattern that begins with ! lets a path in again."""
+    lines = sh("git", "check-ignore", "-v", *paths)
+    return set(re.findall(r"^\.gitignore:\d+:[^!].*\t(.+)$", lines, re.M))
 
 
 def claude_md() -> tuple[bool, str]:

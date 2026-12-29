@@ -23,3 +23,7 @@ What needs me. Nothing in the repo depends on these.
    npx --yes ecc-agentshield@1.6.0 scan
    ```
    It only reads `~/.claude` and prints a report. It is about my laptop, and none of those files are in this repo.
+2. On December 29, 2026 a review tested the line `subnet` of `make check-p0` in a network namespace of its own. The kernel loaded its module `dummy` for that and also made an interface `dummy0` outside of the namespace. It is down, has no address and no route, and nothing uses it. It goes away with the next `wsl --shutdown`, or at once with:
+   ```
+   sudo modprobe -r dummy
+   ```

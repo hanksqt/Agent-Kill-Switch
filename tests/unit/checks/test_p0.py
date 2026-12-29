@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from arlp.checks import p0
+from arlp.checks.report import run_checks
 
 SUBNET = "172.20.50.0/24"
 
@@ -68,13 +69,14 @@ LAPTOP = {
     'docker ps --format {{.Label "containerlab"}}': "arlp\n\narlp",
     "docker network ls -q": "1a\n2b",
     "docker network inspect 1a 2b": json.dumps(BRIDGES),
-    "ip -j route": json.dumps(ROUTES),
+    "ip -4 -j route show table all": json.dumps(ROUTES),
     "containerlab version": "version: 0.83.0\n",
     "id -nG": "me docker clab_admins",
     "tshark --version": "TShark (Wireshark) 4.6.4.\n  +Lua 5.4.8\n",
     "java --version": "openjdk 25 2025-09-16",
     "kramdown-rfc --version": "kramdown-rfc 1.7.31",
     "uv --version": "uv 0.14.0",
+    "uv sync --locked --all-extras --check": "",
     f"git -C {p0.SOURCE} cat-file -t 1e014c5": "commit",
     "git check-ignore -v CLAUDE.md": ".gitignore:2:CLAUDE.md\tCLAUDE.md",
     "git check-ignore -v .secrets/x run/x runs/x vendor/x": (
@@ -93,8 +95,8 @@ def laptop(monkeypatch):
     return said
 
 
-def vpn(*networks):
-    return json.dumps([*ROUTES, *({"dst": network, "dev": "tun0"} for network in networks)])
+def vpn(*networks, **more):
+    return json.dumps([*ROUTES, *({"dst": net, "dev": "tun0", **more} for net in networks)])
 
 
 @pytest.mark.parametrize(
@@ -114,18 +116,27 @@ def vpn(*networks):
             "arlp\nabr",
             "stop these from their own repos first: abr",
         ),
-        (p0.subnet, "is free", "ip -j", vpn("172.16.0.0/12", "192.168.0.0/16"), "route via tun0"),
-        (p0.subnet, "is free", "ip -j", '[{"type": "blackhole", "dst": "172.20.0.0/16"}]', "used"),
-        (p0.subnet, "is free", "ip -j", "", "not known"),
+        (p0.subnet, "is free", "ip -4", vpn("172.16.0.0/12", "192.168.0.0/16"), "route via tun0"),
+        # strongSwan has a routing table of its own, and only `table all` shows it
+        (p0.subnet, "is free", "ip -4", vpn("172.16.0.0/12", table="220"), "route via tun0"),
+        (p0.subnet, "is free", "ip -4", '[{"type": "blackhole", "dst": "172.20.0.0/16"}]', "used"),
+        (p0.subnet, "is free", "ip -4", "", "not known"),
         (p0.subnet, "is free", "docker network ls", "", "not known"),
         (p0.subnet, "is free", "docker network inspect", "", "not known"),
         (p0.tshark, "4.6.4 with Lua, user is not", "tshark", "", "sudo apt-get install -y tshark"),
         (p0.tshark, "4.6.4", "tshark", "TShark (Wireshark) 4.6.4.\n -Lua", "built without Lua"),
         (p0.java, "25", "java", "", "sudo apt-get install -y default-jre-headless"),
-        (p0.java, "25", "java", "openjdk 10.0.2 2018-07-17", "10"),
+        (p0.java, "25", "java", "openjdk 20.0.2 2023-07-18", "20, need 21 or newer"),
         (p0.kramdown, "1.7.31", "kramdown-rfc", "", "ruby-kramdown-rfc2629"),
         (p0.source, "has commit 1e014c5", "git -C", "", "has NO commit 1e014c5"),
         (p0.claude_md, "ignored and not tracked", "git check-ignore -v", "", "NOT ignored"),
+        (
+            p0.claude_md,
+            "ignored and not tracked",
+            "git check-ignore -v",
+            ".gitignore:9:!CLAUDE.md\tCLAUDE.md",  # git names the pattern that decided
+            "NOT ignored",
+        ),
         (p0.claude_md, "not tracked", "git ls-files CLAUDE.md", "CLAUDE.md", "and TRACKED"),
         (p0.claude_md, "not tracked", "git log --all --oneline -- CLAUDE.md", "1a x", "TRACKED"),
         (
@@ -160,9 +171,11 @@ def test_our_own_bridge_is_no_foreign_route_but_a_vpn_next_to_it_is(laptop, more
     ours = {"Name": "arlp-mgmt", "IPAM": {"Config": [{"Subnet": SUBNET}]}, **more}
     laptop["docker network inspect 1a 2b"] = json.dumps([*BRIDGES, ours])
     bridge = {"dst": SUBNET, "dev": device}
-    laptop["ip -j route"] = json.dumps([*ROUTES, bridge])
+    bridge = [bridge, {"type": "local", "dst": "172.20.50.1", "dev": device, "table": "local"}]
+    laptop["ip -4 -j route show table all"] = json.dumps([*ROUTES, *bridge])
     assert p0.subnet() == (True, f"{SUBNET} is free")
-    laptop["ip -j route"] = json.dumps([*ROUTES, bridge, {"dst": "172.20.50.0/25", "dev": "tun0"}])
+    tunnel = {"dst": "172.20.50.0/25", "dev": "tun0"}
+    laptop["ip -4 -j route show table all"] = json.dumps([*ROUTES, *bridge, tunnel])
     assert p0.subnet() == (False, f"{SUBNET} is used by route via tun0")
 
 
@@ -184,6 +197,17 @@ def test_the_loopback_line_needs_a_real_connection(monkeypatch):
     monkeypatch.setattr(p0, "create_connection", connect)
     assert p0.loopback() == (True, "127.1.1.2 and 127.3.8.2 can be bound")
     assert ends == [("127.3.8.2", "127.1.1.2")]
+
+
+def test_a_laptop_without_a_working_loopback_fails_its_line(monkeypatch, capsys):
+    """Both addresses can be bound while the interface is down."""
+
+    def connect(*_):
+        raise OSError(101, "Network is unreachable")
+
+    monkeypatch.setattr(p0, "create_connection", connect)
+    assert run_checks("p0", [("loopback", p0.loopback)]) == 1
+    assert "FAIL loopback: OSError: [Errno 101] Network is unreachable" in capsys.readouterr().out
 
 
 def test_a_small_laptop_or_root_fails_its_line(laptop, monkeypatch):
@@ -219,33 +243,39 @@ def test_a_tool_that_differs_from_its_pin_fails_its_line(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("uv", "version", "code", "verdict", "line"),
+    ("uv", "version", "group", "verdict", "line"),
     [
-        ("0.14.0", "3.14.11", 0, True, "uv 0.14.0, Python 3.14.11, uv sync clean"),
-        ("0.13.9", "3.14.11", 0, False, "uv 0.13.9, Python 3.14.11, uv sync clean"),
-        ("0.14.0", "3.14.10", 0, False, "uv 0.14.0, Python 3.14.10, uv sync clean"),
-        ("0.14.0", "3.14.11", 1, False, "uv 0.14.0, Python 3.14.11, uv sync NOT clean"),
+        ("0.14.0", "3.14.11", "", True, "uv 0.14.0, Python 3.14.11, uv sync clean"),
+        ("0.14.0", "3.14.11", " --group draft", True, "uv 0.14.0, Python 3.14.11, uv sync clean"),
+        ("0.13.9", "3.14.11", "", False, "uv 0.13.9, Python 3.14.11, uv sync clean"),
+        ("0.14.0", "3.14.10", "", False, "uv 0.14.0, Python 3.14.10, uv sync clean"),
+        # A package too few or too many, a lock file that does not fit, or no answer in a minute
+        (
+            "0.14.0",
+            "3.14.11",
+            None,
+            False,
+            "uv 0.14.0, Python 3.14.11, uv sync NOT clean, run make setup",
+        ),
     ],
 )
-def test_the_python_line(laptop, monkeypatch, uv, version, code, verdict, line):
-    laptop["uv --version"] = f"uv {uv}"
-    monkeypatch.setattr(p0.platform, "python_version", lambda: version)
-    asked = []
-
-    def run(argv, **_):
-        asked.append(" ".join(argv))
-        return subprocess.CompletedProcess(argv, code)
-
-    monkeypatch.setattr(subprocess, "run", run)
-    assert p0.python() == (verdict, line)
+def test_the_python_line(laptop, monkeypatch, uv, version, group, verdict, line):
     # Without --locked or --check, uv would make a lock file or an environment that fits
-    assert asked == ["uv sync --locked --all-extras --check --inexact"]
+    clean = "uv sync --locked --all-extras --check"
+    del laptop[clean]
+    laptop["uv --version"] = f"uv {uv}"
+    if group is not None:
+        laptop[clean + group] = ""
+    monkeypatch.setattr(p0.platform, "python_version", lambda: version)
+    assert p0.python() == (verdict, line)
 
 
 def test_no_target_of_the_makefile_writes_a_new_lock_file():
-    makefile = (p0.ROOT / "Makefile").read_text()
-    runs = re.findall(r"(?:\$\(UV\)|\buv) run(?: --\S+)?", makefile)
-    assert set(runs) - {"uv run"} == {"$(UV) run --frozen"}, runs
+    makefile = re.sub(r"^#.*\n", "", (p0.ROOT / "Makefile").read_text(), flags=re.M)
+    calls = re.findall(r"(?:\$\(UV\)|\buv) .*", makefile)
+    assert "$(UV) run --frozen" in calls and "$(UV) sync --locked --all-extras" in calls
+    for call in calls:
+        assert call.startswith(("$(UV) run --frozen", "$(UV) sync --locked")), call
 
 
 @pytest.fixture

@@ -80,7 +80,7 @@ D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape 
 | Every check compares its own lines with the ones in `PROJECT_SPEC.md` | The spec says that all text outside of angle brackets has to match. I did that by eye, and a review showed that five checks could trade places without any test noticing |
 | `make check-all` starts every phase in a process of its own and prints a line at the end that names the phases that failed | The checks of the later phases start a lab. It has to be gone before the next phase looks. In Phase 13 this moves into the line `all` of `check-p13`, so that no phase runs twice |
 | Every target of the Makefile runs Python with `uv run --frozen` | Plain `uv run` writes a new `uv.lock` when the old one does not fit `pyproject.toml`. The check would never see the old one |
-| The checks name tests by their path below `tests/`, for example `unit/core/test_log` | Agent-Border-Router has all tests in one folder. Here they mirror `src/arlp`, and two files can have the same name |
+| The checks name tests by their path below `tests/`, for example `unit/core/test_log` | Agent-Border-Router has all unit tests in one folder. Here they mirror `src/arlp`, and two files can have the same name |
 | `scripts/fetch-tools.sh mcp` stops with a message until Phase 12 | It installs the conformance kit from a lock file that comes in that phase. So `make tools` works from Phase 12 on, and until then it is `make tools-tla` |
 
 ## Problems
@@ -94,7 +94,13 @@ D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape 
    - pytest and TShark had no time limit, so one thread that never ends would have kept a check waiting forever.
    - A test that could not be imported showed up as `complete after  s` in the checks that run local tests, without any reason.
    - Nothing tested the switches `--locked` and `--check` of the line `python`, so the defect of the first review could have come back.
-5. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+5. The third review broke the check in nine more ways. Two of them made a line say PASS when it was wrong:
+   - `git.claude_md` said that `CLAUDE.md` is ignored when the last line of `.gitignore` was `!CLAUDE.md`. `git check-ignore -v` names the pattern that has decided, also when it lets the file in.
+   - `subnet` still said "free" next to some VPNs. They keep their routes in a routing table of their own, and `ip route` only shows the main one.
+   - `uv sync` and the commands in `p1.py` had no time limit, so a `uv` that waits for a lock kept the check waiting too. A test reads all checks now and wants a limit for every command.
+   - `java` was content with version 11, which is enough for TLC but not for Keycloak in Phase 12. `python` said "clean" with packages on top that no lock file knows. Both ask for exactly what the project needs now.
+   - Nothing tested that `loopback` can fail, that the Makefile calls `uv` only with `--frozen` or `--locked`, or that one passed and one skipped test are not a pass. When the spec has no lines for a phase, the command says so now and shows no stack trace. And `make` only knows the exit codes 0 and 2, which the spec says now.
+6. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 

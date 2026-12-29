@@ -14,7 +14,7 @@ from pathlib import Path
 from cryptography import x509
 
 from arlp import ROOT
-from arlp.checks.common import ci_run, names, passed, tested
+from arlp.checks.common import LIMIT, ci_run, names, passed, tested
 from arlp.checks.report import Check
 from arlp.crypto.pki import create_ca, issue_leaf
 from arlp.names import EntryId
@@ -26,7 +26,7 @@ NODES = (
 
 
 def lint() -> tuple[bool, str]:
-    done = subprocess.run(["make", "lint"], capture_output=True, text=True, cwd=ROOT)
+    done = subprocess.run(["make", "lint"], capture_output=True, text=True, timeout=LIMIT, cwd=ROOT)
     if done.returncode != 0:
         return False, (done.stdout + done.stderr)[-300:]
     return True, "ruff and mypy clean"
@@ -56,7 +56,9 @@ def product() -> tuple[bool, str]:
             (["uv", "run", "--no-sync", "arlp", "--help"], "Usage: arlp "),
             (["uv", "run", "--no-sync", "python", "-c", find_mcp], "None\n"),
         ):
-            done = subprocess.run(argv, capture_output=True, text=True, cwd=ROOT, env=env)
+            done = subprocess.run(
+                argv, capture_output=True, text=True, timeout=LIMIT, cwd=ROOT, env=env
+            )
             if done.returncode != 0 or wanted not in done.stdout:
                 return False, f"{' '.join(argv[:4])}: {(done.stdout + done.stderr)[-300:]}"
     return True, "installed without the extra lab, arlp --help works, mcp cannot be imported"

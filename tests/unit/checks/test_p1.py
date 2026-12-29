@@ -1,0 +1,84 @@
+"""The lines of the Phase 1 check that no other test stands behind: each one can fail."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from arlp.checks import p1
+from arlp.crypto.pki import issue_leaf
+
+
+@pytest.fixture
+def commands(monkeypatch):
+    """Exit code and output of each command that starts with these words. All others are fine."""
+    answers = {}
+
+    def run(argv, **_):
+        line = " ".join(argv)
+        found = [answer for start, answer in answers.items() if line.startswith(start)]
+        code, output = found[0] if found else (0, "Usage: arlp \nNone\n")
+        return subprocess.CompletedProcess(argv, code, output, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return answers
+
+
+def test_lint(commands):
+    assert p1.lint() == (True, "ruff and mypy clean")
+    commands["make lint"] = 2, "x.py:1:1: F401 unused\n"
+    assert p1.lint() == (False, "x.py:1:1: F401 unused\n")
+
+
+@pytest.mark.parametrize(
+    ("command", "answer"),
+    [
+        ("uv sync --locked --no-dev", (1, "the lock file needs to be updated")),
+        ("uv run --no-sync arlp --help", (1, "Usage: arlp ")),
+        ("uv run --no-sync arlp --help", (0, "")),
+        ("uv run --no-sync python -c", (1, "No module named 'arlp'")),
+        ("uv run --no-sync python -c", (0, "ModuleSpec(name='mcp')\n")),
+    ],
+)
+def test_product(commands, command, answer):
+    assert p1.product()[0]
+    commands[command] = answer
+    verdict, detail = p1.product()
+    assert not verdict
+    assert command[:20] in detail and answer[1] in detail
+
+
+def test_layers(monkeypatch):
+    ran = ["test_a_module_imports_only_from_its_own_layer_and_below"] * len(
+        list(Path(p1.__file__).parents[1].rglob("*.py"))
+    )
+    planted = ["test_a_planted_import_is_found"] * 3
+    for tests, verdict in (
+        (ran + planted, True),
+        (ran[1:] + planted, False),
+        (ran + planted[1:], False),
+    ):
+        monkeypatch.setattr(p1, "names", lambda _, tests=tests: tests)
+        assert p1.layers()[0] is verdict
+
+
+def test_ids(monkeypatch):
+    for count in (6, 5):
+        monkeypatch.setattr(p1, "names", lambda _, n=count: ["test_a_broken_id_is_refused"] * n)
+        assert p1.ids()[0] is (count == 6)
+
+
+def test_certificate_names(monkeypatch):
+    def with_another_name(ca, name, folder):
+        issue_leaf(ca, name.replace("gw8.", "gw9."), folder)
+
+    monkeypatch.setattr(p1, "issue_leaf", with_another_name)
+    assert p1.certificate_names() == (False, "18 certificates, NOT each with exactly one DNS name")
+
+
+@pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled", ""])
+def test_ci(monkeypatch, conclusion):
+    monkeypatch.setattr(p1, "ci_run", lambda: {"conclusion": conclusion})
+    verdict, detail = p1.ci()
+    assert verdict is (conclusion == "success")
+    assert detail == f"last run on main {'succeeded' if verdict else conclusion}"

@@ -1,8 +1,9 @@
 """What more than one phase check needs: running commands, running tests, asking CI.
 
 Copied from Agent-Border-Router src/abr/checks/common.py, commit 1e014c5. Changed: the package
-name, the dissector file and its malformed field, tests are named by their path below tests/, and
-settings of the shell or a login that is missing are no surprise any more.
+name, the dissector file and its malformed field, tests are named by their path below tests/, only
+the CI run of our own commit counts, and settings of the shell or a login that is missing are no
+surprise any more.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from typing import Any
 
 from arlp import ROOT
 
-LIMIT = 900  # seconds, for one run of pytest or TShark
+LIMIT = 900  # seconds, for one run of pytest, TShark, uv or the linters
 
 
 def sh(*argv: str, failed: str = "") -> str:
