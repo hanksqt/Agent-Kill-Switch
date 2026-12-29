@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOCKER_HOST: unix:///nonexistent.sock
+  OTEL_INSTRUMENTATION_A2A_SDK_ENABLED: "false"
+
+jobs:
+  unit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.14.11"
+          enable-cache: true
+      - run: uv sync --locked --all-extras
+      - run: make lint
+      - run: make test
+
+  product:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.14.11"
+          enable-cache: true
+      - name: Install without the lab extra and without development tools
+        run: uv sync --locked --no-dev
+      - run: uv run --no-sync arlp --help
+      - name: The product must not need the lab packages
+        run: uv run --no-sync python -c "import importlib.util as u; import arlp.cli; assert not u.find_spec('mcp')"

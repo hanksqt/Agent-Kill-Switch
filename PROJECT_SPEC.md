@@ -2209,7 +2209,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
 
 1. **Goal:** a locked, linted, typed project whose structure is guarded by tests, with CI, and the parts that decide who is who.
 2. **Depends on:** Phase 0. **Read first:** Sections 3.2, 3.3, 4.9, 5.1, 5.2, 5.6, 7.8.
-3. **Files:** `src/arlp/{names,clock,events,jsonl,config,cli,__main__}.py`, `src/arlp/py.typed`, `src/arlp/crypto/{__init__,keys,pki}.py`, `src/arlp/checks/p1.py`, `tests/unit/{test_names,test_clock,test_events,test_jsonl,test_config,test_layers,test_structure,test_hygiene,test_version}.py`, `tests/unit/crypto/{test_keys,test_pki}.py`, `docs/{README,decisions}.md`, `SECURITY.md`, `README.md` (title and one line), `.github/workflows/ci.yml`.
+3. **Files:** `src/arlp/{names,clock,events,jsonl,config,cli,__main__}.py`, `src/arlp/py.typed`, `src/arlp/crypto/{__init__,keys,pki}.py`, `src/arlp/checks/p1.py`, `tests/unit/{test_names,test_clock,test_events,test_jsonl,test_config,test_cli,test_layers,test_structure,test_hygiene,test_version}.py`, `tests/unit/crypto/{test_keys,test_pki}.py`, `docs/{README,decisions}.md`, `SECURITY.md`, `README.md` (title and one line), `.github/workflows/ci.yml`.
 4. **Steps:**
    1. Go through Sections 5.1 and 5.2 with `code-architecture`. Record changes in `docs/decisions.md`, which starts as a copy of Section 2.12.
    2. `test_layers`: parse every file below `src/arlp` with `ast`, take all imports, also those inside functions, and compare them with the table in 5.2. The test also runs on three small files with a forbidden import each and must catch them.

@@ -2,6 +2,7 @@
 name = "agent-kill-switch"
 version = "0.1.0"
 description = "Stops a compromised AI agent at every gateway, and proves when that is done"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
