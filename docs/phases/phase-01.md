@@ -35,7 +35,7 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `pyproject.toml` | New: `README.md` is the description of the package |
 | `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.12, 3.22, 4.11, 5.1, 5.2, this phase, and a sentence in Phase 12. The reasons are in `docs/decisions.md` |
 
-`events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, the checks, and parts of `config.py`, `cli.py` and `ci.yml` come from Agent-Border-Router, commit `1e014c5`. So do parts of `test_cli.py`, `test_config.py`, `test_events.py`, `test_hygiene.py`, `test_keys.py` and `test_pki.py`. Each file says so at the top.
+`events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, the checks, and parts of `names.py`, `config.py`, `cli.py` and `ci.yml` come from Agent-Border-Router, commit `1e014c5`. So do parts of `test_cli.py`, `test_config.py`, `test_events.py`, `test_hygiene.py`, `test_keys.py` and `test_pki.py`. Each file says so at the top.
 
 ## Run it
 
@@ -54,7 +54,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 667 passed
+PASS project.tests: 675 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
@@ -134,6 +134,11 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
 13. The tenth review found two:
    - The layer test did not see what a file reaches through `arlp` itself. After `import arlp.names`, the core could call `arlp.in_the_lab()`. The test follows such names now, and also modules that come out of another module of `arlp`. It does not follow a module through a variable or `getattr()`, and its first lines say so.
    - A field called `t` or `node` could replace the time or the name of the node in the event log. No event has such a field, and now none can.
+14. The eleventh review found five:
+   - `FORCE_COLOR`, `PYTHON_COLORS`, `CLICOLOR_FORCE` or `GH_FORCE_TTY` in the shell turned a good repo into a FAIL, because colors came into outputs that the checks and tests read. Both forget these variables at their start now.
+   - The layer test did not see a loader like `importlib` that is taken out of another module of `arlp`, nor `from arlp.names import *` in the core. mypy and ruff stopped both, and now it does too.
+   - Nothing noticed when the layer test mixed up the top of a file and the inside of a function for a plain `import`.
+   - `names.py` follows a file of Agent-Border-Router and did not say so.
 
 ## Not proven
 

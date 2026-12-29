@@ -1,4 +1,8 @@
-"""The names of nodes, and the IDs of entries (Section 3.2)."""
+"""The names of nodes, and the IDs of entries (Section 3.2).
+
+The patterns and the shape of the class follow Agent-Border-Router src/abr/names.py, commit
+1e014c5.
+"""
 
 from __future__ import annotations
 

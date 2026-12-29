@@ -122,6 +122,8 @@ def forbidden(module, source):
         top, last = name.partition(".")[0], name.rpartition(".")[2]
         if core and last in sys.stdlib_module_names - CORE:
             allowed = False
+        elif top == "arlp" and (last in LOADERS or core and last == "*"):
+            allowed = last in LOADERS and own >= 7
         elif top == "arlp" and guard:
             allowed = inside(name, {"arlp.clock"})
         elif top == "arlp":
@@ -189,6 +191,8 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.cli", "def lab():\n    if True:\n        from arlp.lab import gen\n", []),
         ("arlp.cli", "from arlp.lab import gen\n", ["arlp.lab.gen"]),
         ("arlp.cli", "if True:\n    from arlp.lab import gen\n", ["arlp.lab.gen"]),
+        ("arlp.cli", "def lab():\n    import arlp.lab.gen\n", []),
+        ("arlp.cli", "import arlp.lab.gen\n", ["arlp.lab.gen"]),
         ("arlp.wire.codec", "from ..core import node\n", ["arlp.core.node"]),
         ("arlp.wire.codec", "from . import buffer\n", []),
         ("arlp.wire.__init__", "from ..http import listener\n", ["arlp.http.listener"]),
@@ -266,6 +270,8 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.session.fsm", "import arlp.names\narlp.lab.switches\n", ["arlp.lab"]),
         ("arlp.gateway.app", "from importlib import util\n", ["importlib.util"]),
         ("arlp.core.node", "from collections import abc\nabc.sys\n", ["collections.abc.sys"]),
+        ("arlp.gateway.app", "from .run import importlib\n", ["arlp.gateway.run.importlib"]),
+        ("arlp.core.node", "from arlp.names import *\n", ["arlp.names.*"]),
         ("arlp.core.node", "from arlp.crypto.sign import keys\n", ["arlp.crypto.sign.keys"]),
         (
             "arlp.core.node",
