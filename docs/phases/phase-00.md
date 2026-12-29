@@ -28,7 +28,7 @@ A repo that keeps private files out from its first commit, a locked Python envir
 | `docs/phases/README.md`, `phase-00.md` | How far the project is, and this page |
 | `specs/phase-0/plan.md` | The plan this phase was built from |
 
-`src/arlp/__init__.py`, the check harness, the preflight check, `tests/conftest.py`, `test_report.py`, `test_p0.py`, the Makefile and the download script come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top, and what changed. `test_common.py` and `test_fetch_tools.py` are new.
+`src/arlp/__init__.py`, the check harness, the preflight check, `tests/conftest.py`, `test_report.py`, `test_p0.py`, `pyproject.toml`, the Makefile and the download script come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top, and what changed. `LICENSE` is the same there, and most of `.gitignore`, whose text is in Section 9.2 of the spec. `test_common.py` and `test_fetch_tools.py` are new.
 
 ## Run it
 
@@ -119,7 +119,8 @@ D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape 
 9. The sixth review found four. Three changes in the code went unnoticed by every test: a check that looks for its tests in all files and not only in its own, a lab network without a route, and a VPN route to a quarter of all addresses. The list of copied files above was not complete either.
 10. The seventh review found three small ones. `java` and `kramdown-rfc` could still trade places, because the spec has nothing but a value in both lines. Only three rows of Section 5.4 were compared with `pyproject.toml`, and now it is the build backend, the packages and the script too. And `git.claude_md` said "NOT ignored" about a tracked file that `.gitignore` does name.
 11. The eighth review found one: no test had a laptop where git ignores all private folders but one.
-12. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+12. The ninth review found one: `pyproject.toml` did not say that it comes from Agent-Border-Router. I compared all files with that repo line by line now.
+13. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 

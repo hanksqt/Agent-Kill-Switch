@@ -1,3 +1,5 @@
+# Copied from Agent-Border-Router pyproject.toml, commit 1e014c5. Changed: names, packages and
+# pins (Section 5.4 of PROJECT_SPEC.md).
 [project]
 name = "agent-kill-switch"
 version = "0.1.0"
