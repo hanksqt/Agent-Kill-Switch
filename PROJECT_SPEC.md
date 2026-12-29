@@ -2129,7 +2129,7 @@ Rules for every phase:
 1. Start with Section 0. Cut the phase into tickets with `spec-to-tickets`, build with `executing-plans`.
 2. Where there is logic, write the failing test first.
 3. Every check prints one line per item, `PASS <id>: <detail>`, `FAIL <id>: <detail>` or `INFO <id>: <detail>` (INFO is never counted), then `check-pN: PASS (k/k)` or `check-pN: FAIL (j/k)`. Exit code 0 on pass, 1 on any FAIL, 2 when the lab is not running. This is the format of your other repos.
-4. Values in angle brackets in the expected outputs vary. All other text and numbers must match.
+4. Values in angle brackets in the expected outputs vary. All other text and numbers must match. The check compares its lines with this file, and one that says something else is a FAIL.
 5. Checks wait for a state with a time limit. They never sleep for a fixed time and hope.
 6. After the check passes: `make check-all`, commit, push, and wait for green CI.
 7. Steps that need sudo, a password, a login or a public action stop, print the exact command for Hank, and wait.
@@ -2158,7 +2158,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
 
 1. **Goal:** know that the laptop is ready, have the repo with its rules in place, and have the outside tools for the next phases with checked checksums.
 2. **Depends on:** nothing. **Read first:** Sections 9.1, 9.2, 5.1, 5.3 to 5.6.
-3. **Files:** `.gitignore`, `CLAUDE.md` (ignored), `LICENSE`, `PROJECT_SPEC.md`, `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`, `scripts/fetch-tools.sh`, `src/arlp/__init__.py`, `src/arlp/checks/{__init__,__main__,report,common,p0}.py`, `tests/conftest.py`, `tests/unit/checks/{test_report,test_common,test_p0}.py`.
+3. **Files:** `.gitignore`, `CLAUDE.md` (ignored), `LICENSE`, `PROJECT_SPEC.md`, `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`, `scripts/fetch-tools.sh`, `src/arlp/__init__.py`, `src/arlp/checks/{__init__,__main__,report,common,p0}.py`, `tests/conftest.py`, `tests/unit/checks/{test_report,test_common,test_p0}.py`, `tests/unit/test_fetch_tools.py`.
 4. **Steps:**
    1. The public repo exists on GitHub and had no commits on December 28, 2026. The folder is a git repo on branch `main` with that address as `origin`, and this file lies in it. Check that first: `git remote get-url origin` names `hanksqt/Agent-Kill-Switch`, `git branch --show-current` prints `main`, and `git ls-remote --heads origin` prints nothing. If something is missing:
       ```
@@ -2196,7 +2196,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
    PASS tools: tla2tools 1.8.0 in vendor/, checksum matches
    PASS python: uv 0.14.0, Python 3.14.11, uv sync clean
    PASS source: Agent-Border-Router has commit 1e014c5
-   PASS git.remote: origin is hanksqt/Agent-Kill-Switch, branch main
+   PASS git.remote: origin is hanksqt/Agent-Kill-Switch, branch <main>
    PASS git.claude_md: CLAUDE.md is ignored and not tracked
    PASS git.private: .secrets/x, run/x, runs/x and vendor/x are ignored
    INFO node: <26.15.1>, npm <11.21.3>, needed in Phase 12
@@ -3385,7 +3385,7 @@ Thumbs.db
 | V6 | Is the name ARLP still free when you publish? | Phase 13 | I found no protocol with this name on December 28, 2026. I dropped ARF (Abuse Reporting Format, RFC 5965) and AKSP (a governance framework called AI Kill Switch Protocol on GitHub). `arlp` and `agent-kill-switch` are free on PyPI. On GitHub several small repos are called agent-kill-switch, so the README's first sentence must say what yours does |
 | V7 | Keycloak on OpenJDK 25 | Phase 12 | Its documentation lists 21 and 25 as supported. I tested with 21. `sudo apt-get install openjdk-21-jre-headless` |
 | V8 | Settled on December 28, 2026: Node.js 26.15.1 is on the laptop, and the conformance kit passes with it | Phase 12 | None needed |
-| V9 | Loopback addresses other than 127.0.0.1 under mirrored WSL networking | Phase 0 | Agent-Border-Router's local lab works on your machine, so this should too |
+| V9 | Settled on December 28, 2026: WSL runs in its default network mode (NAT) on this laptop, and a program on 127.3.8.2 reaches one on 127.1.1.2. `make check-p0` tries that every time | Phase 0 | None needed. Nobody has tried mirrored networking |
 | V10 | Specified, but never built or only half: A1 to A3 and A7, error codes 5, 9 and 10, `log_full`, the memory of `jti` values on disk, the fallback of the playbook to soc2, `alone` and `may` at the token service, the clock probe before the first call, `arlp show`, the ticket | Phases 5, 6, 9, 10 | Small parts. If one turns out wrong, change it as a recorded decision |
 | V11 | Does the full test run stay below 2 minutes on every push? | Phase 4 | Fewer histories on push, more in the weekly run |
 

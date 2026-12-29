@@ -31,7 +31,9 @@ download() { # url file sha256
     echo "$2: already in vendor/, checksum matches"
     return
   fi
-  curl -fsSL --retry 3 -o "vendor/$2.part" "$1"
+  # A download that stalls for 30 seconds is given up
+  curl -fsSL --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
+    -o "vendor/$2.part" "$1"
   if ! matches "vendor/$2.part" "$3"; then
     echo "$2: SHA-256 is $(sha256sum <"vendor/$2.part" | cut -d' ' -f1), expected $3" >&2
     rm -f "vendor/$2.part"
@@ -66,12 +68,9 @@ mcp() {
     echo "mcp: interop/mcp-conformance/package-lock.json is missing, it comes with Phase 12" >&2
     exit 1
   fi
-  if [ ! -d vendor/python-sdk/.git ]; then
-    git init -q vendor/python-sdk
-    git -C vendor/python-sdk remote add origin "$MCP_URL"
-  fi
+  git init -q vendor/python-sdk # changes nothing in a repo that is already there
   if ! git -C vendor/python-sdk cat-file -e "$MCP_COMMIT^{commit}" 2>/dev/null; then
-    git -C vendor/python-sdk fetch -q --depth 1 origin "$MCP_COMMIT"
+    git -C vendor/python-sdk fetch -q --depth 1 "$MCP_URL" "$MCP_COMMIT"
   fi
   # Always, because somebody may have changed a file, or an earlier try may have died in the middle
   git -C vendor/python-sdk checkout -q --force --detach "$MCP_COMMIT"

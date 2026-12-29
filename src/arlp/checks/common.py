@@ -23,12 +23,14 @@ from typing import Any
 
 from arlp import ROOT
 
+LIMIT = 900  # seconds, for one run of pytest or TShark
+
 
 def sh(*argv: str) -> str:
-    """Output of a command, or an empty string when it is missing or fails."""
+    """Output of a command, or an empty string when it is missing, fails or takes a minute."""
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=60, cwd=ROOT)
-    except FileNotFoundError:
+    except OSError, subprocess.TimeoutExpired:
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
@@ -41,16 +43,17 @@ def find(pattern: str, text: str) -> str:
 _PASSED = r"^(\d+) passed(?:, \d+ deselected)? in "
 
 
-def pytest(*selection: str) -> str:
+def pytest(*selection: str, says: str = _PASSED) -> str:
     """The output of the selected tests. Raises if one failed, was skipped or none ran."""
     done = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "--color=no", *selection],
+        [sys.executable, "-m", "pytest", "-q", *selection],
         capture_output=True,
         text=True,
+        timeout=LIMIT,
         cwd=ROOT,
-        env={name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"},
+        env={**os.environ, "PYTEST_ADDOPTS": "", "PY_COLORS": "0"},
     )
-    if done.returncode != 0 or not find(_PASSED, done.stdout):
+    if done.returncode != 0 or not find(says, done.stdout):
         said = (done.stdout.strip() or done.stderr.strip()).splitlines()
         last = said[-1] if said else f"exit code {done.returncode} and no output"
         why = find(r"^E +(.+)", done.stdout) or last
@@ -95,18 +98,18 @@ def local_tests(*files: str) -> Callable[..., Verdict]:
     Every test there runs once, in a process of its own, eight at a time, because they mostly wait.
     """
 
-    def run(node: str) -> str | AssertionError:
+    def run(node: str) -> str | Exception:
         try:
             return pytest("-rP", "-m", "local", node)
-        except AssertionError as error:
+        except (AssertionError, subprocess.TimeoutExpired) as error:
             return error
 
     @cache
-    def results() -> dict[str, str | AssertionError]:
+    def results() -> dict[str, str | Exception]:
         """What each test printed, or how it failed."""
         paths = [f"tests/local/{file}.py" for file in files]
-        listed = sh(sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "local", *paths)
-        nodes = [line for line in listed.splitlines() if "::" in line]
+        node = r"^(\S+?::.+)$"
+        nodes = re.findall(node, pytest("--collect-only", "-m", "local", *paths, says=node), re.M)
         with ThreadPoolExecutor(8) as pool:
             return dict(zip(nodes, pool.map(run, nodes), strict=True))
 
@@ -119,7 +122,7 @@ def local_tests(*files: str) -> Callable[..., Verdict]:
             output = []
             for node, result in results().items():
                 if Path(node.partition("::")[0]).stem in (file, *also):
-                    if isinstance(result, AssertionError):
+                    if isinstance(result, Exception):
                         raise result
                     if re.search(rf"/{file}\.py::{test}\b", node):
                         output.append(result)
@@ -146,6 +149,7 @@ def tshark(capture: Path, *argv: str) -> str:
             ["tshark", "-X", f"lua_script:{script}", "-r", packets, *argv],
             capture_output=True,
             text=True,
+            timeout=LIMIT,
             env={**os.environ, "HOME": folder, "WIRESHARK_CONFIG_DIR": folder},
         )
     if done.returncode != 0 or "lua" in done.stderr.lower():  # a broken script is no error to it

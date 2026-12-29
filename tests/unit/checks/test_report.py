@@ -5,21 +5,19 @@ starts processes, and the comparison with the spec and the real command are new.
 """
 
 import importlib
-import re
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from arlp import LabNotReady
+from arlp import ROOT, LabNotReady
 from arlp.checks import __main__ as command
-from arlp.checks.report import run_checks
+from arlp.checks.report import run_checks, spec_lines
 
 
-def run(checks, capsys):
-    code = run_checks("p0", checks)
+def run(checks, capsys, spec=None):
+    code = run_checks("p0", checks, spec)
     return code, capsys.readouterr().out.splitlines()
 
 
@@ -79,6 +77,44 @@ def test_a_check_always_prints_exactly_one_line(detail, capsys):
 
 
 @pytest.mark.parametrize(
+    ("verdict", "detail", "shown", "same"),
+    [
+        (True, "12 CPUs (need >= 4)", "PASS a: <8> CPUs (need >= 4)", True),
+        (True, "3 of 3, 0.4 s", "PASS a: <2> of <2>, <1.5> s", True),
+        (None, "26.1, npm none", "INFO a: <26.15.1>, npm <11>", True),
+        (True, "12 CPUs", "PASS a: <8> CPUs (need >= 4)", False),
+        (True, "0.83.0, user in clab_admins", "PASS a: <29.10.2>, native engine", False),
+        (True, " CPUs", "PASS a: <8> CPUs", False),  # a value has to be there
+        (True, "12 CPUsXneed", "PASS a: <8> CPUs.need", False),  # the spec has no patterns
+        (True, "26.1", "INFO a: <26.15.1>", False),
+        (None, "26.1", "PASS a: <26.15.1>", False),
+        (True, "new", None, False),
+    ],
+)
+def test_a_line_that_says_something_else_than_the_spec_fails(capsys, verdict, detail, shown, same):
+    """Section 6, rule 4: values in angle brackets vary, all other text has to match."""
+    code, out = run(
+        [("a", lambda: (verdict, detail)), ("b", lambda: (True, "y"))],
+        capsys,
+        {
+            "b": "PASS b: y",
+            **({"a": shown} if shown else {}),
+        },
+    )
+    if same:
+        assert out[0] == f"{shown[:4]} a: {detail.strip()}"
+        assert code == 0
+    else:
+        assert out[0] == f"FAIL a: {detail.strip()} (the spec shows: {shown or 'nothing'})"
+        assert (out[1:], code) == (["PASS b: y", "check-p0: FAIL (1/2)"], 1)
+
+
+def test_a_failure_keeps_its_own_words(capsys):
+    _, out = run([("a", lambda: (False, "why"))], capsys, {"a": "PASS a: fine"})
+    assert out[0] == "FAIL a: why"
+
+
+@pytest.mark.parametrize(
     ("codes", "code", "line"),
     [
         ([0, 0, 0], 0, "check-all: PASS (p0 to p2)"),
@@ -120,12 +156,19 @@ def test_the_exit_code_reaches_the_shell():
     assert done.returncode == 64
 
 
-SPEC = (Path(__file__).parents[3] / "PROJECT_SPEC.md").read_text()
+def test_one_phase_is_compared_with_its_lines_in_the_spec(monkeypatch, capsys):
+    other = SimpleNamespace(CHECKS=[("port", lambda: (True, "61180 is free"))])
+    monkeypatch.setitem(sys.modules, "arlp.checks.p0", other)
+    assert command.main(["p0"]) == 1
+    assert "(the spec shows: PASS port: 61180 is outside" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("phase", command.phases())
 def test_a_phase_has_exactly_the_lines_that_the_spec_shows(phase):
-    text = SPEC.partition(f"\n### Phase {phase[1:]}: ")[2]
-    shown = text.partition(f"`make check-{phase}`\n")[2].split("```")[1]
     checks = importlib.import_module(f"arlp.checks.{phase}").CHECKS
-    assert [name for name, _ in checks] == re.findall(r"^ *(?:PASS|INFO) (\S+):", shown, re.M)
+    assert [name for name, _ in checks] == list(spec_lines(phase))
+
+
+def test_every_phase_with_a_document_has_a_check():
+    documents = sorted((ROOT / "docs/phases").glob("phase-*.md"))
+    assert command.phases() == [f"p{int(path.stem[6:])}" for path in documents]

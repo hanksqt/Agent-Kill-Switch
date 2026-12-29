@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from arlp.checks.report import run_checks
+from arlp.checks.report import run_checks, spec_lines
 
 
 def phases() -> list[str]:
@@ -38,7 +38,8 @@ def main(argv: list[str]) -> int:
         return 64
     if argv[0] == "all":
         return run_all(names)
-    return run_checks(argv[0], importlib.import_module(f"arlp.checks.{argv[0]}").CHECKS)
+    checks = importlib.import_module(f"arlp.checks.{argv[0]}").CHECKS
+    return run_checks(argv[0], checks, spec_lines(argv[0]))
 
 
 if __name__ == "__main__":

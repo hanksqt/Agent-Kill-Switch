@@ -16,14 +16,15 @@ A repo that keeps private files out from its first commit, a locked Python envir
 | `scripts/fetch-tools.sh` | Downloads the TLA+ tools, Keycloak and the MCP example server into `vendor/`. This phase only runs the part for TLA+ |
 | `src/arlp/__init__.py` | The version, the path of the repo, and the exception that stands for "the lab is not running" |
 | `src/arlp/checks/__init__.py` | One line that says what the package is |
-| `src/arlp/checks/report.py` | Runs a list of checks and prints one PASS, FAIL or INFO line for each |
+| `src/arlp/checks/report.py` | Runs a list of checks and prints one PASS, FAIL or INFO line for each. A line that says something else than the spec shows is a FAIL |
 | `src/arlp/checks/__main__.py` | `python -m arlp.checks p0`, or `all` |
 | `src/arlp/checks/common.py` | What the checks share: run a command, run tests, ask GitHub for the last CI run, read a capture with TShark |
 | `src/arlp/checks/p0.py` | The 20 lines of `make check-p0` |
 | `tests/conftest.py` | Gives every test the marker of its folder, so `pytest -m local` runs `tests/local` and nothing else |
-| `tests/unit/checks/test_report.py` | The format and the exit codes of a check. It also compares the lines of every phase check with the ones that the spec shows, so nobody can leave one out |
+| `tests/unit/checks/test_report.py` | The format and the exit codes of a check, and the comparison with the spec. It also looks whether every phase has a check, a document and all lines that the spec shows, so nobody can leave one out |
 | `tests/unit/checks/test_common.py` | A test that fails, is skipped or is missing never counts as passed |
-| `tests/unit/checks/test_p0.py` | Every line of the preflight check on a good laptop, and on one where only that line is wrong |
+| `tests/unit/checks/test_p0.py` | The 18 lines of the preflight check that count, on a good laptop and on one where only that line is wrong |
+| `tests/unit/test_fetch_tools.py` | The download script with a file on this disk: a second run, a damaged file, a wrong checksum |
 | `docs/phases/README.md`, `phase-00.md` | How far the project is, and this page |
 | `specs/phase-0/plan.md` | The plan this phase was built from |
 
@@ -70,10 +71,13 @@ check-p0: PASS (18/18)
 
 ## Decisions
 
+D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape how I work:
+
 | Decision | Reason |
 |---|---|
 | Every phase is built on its own branch, `feat/phase-N`, and then merged into `main` without a merge commit | `main` only gets work that has passed its check. The history stays a straight line |
-| `git.remote` prints the current branch and asks whether it has grown from `main`, and not whether it is `main` | The check has to work on the branch of a phase too. A history that has nothing in common with `main` still fails |
+| `git.remote` prints the current branch and asks whether it has grown from `main`, and not whether it is `main` | The check has to work on the branch of a phase too. A history that has nothing in common with `main` still fails, and so does work on no branch at all |
+| Every check compares its own lines with the ones in `PROJECT_SPEC.md` | The spec says that all text outside of angle brackets has to match. I did that by eye, and a review showed that five checks could trade places without any test noticing |
 | `make check-all` starts every phase in a process of its own and prints a line at the end that names the phases that failed | The checks of the later phases start a lab. It has to be gone before the next phase looks. In Phase 13 this moves into the line `all` of `check-p13`, so that no phase runs twice |
 | Every target of the Makefile runs Python with `uv run --frozen` | Plain `uv run` writes a new `uv.lock` when the old one does not fit `pyproject.toml`. The check would never see the old one |
 | The checks name tests by their path below `tests/`, for example `unit/core/test_log` | Agent-Border-Router has all tests in one folder. Here they mirror `src/arlp`, and two files can have the same name |
@@ -82,9 +86,15 @@ check-p0: PASS (18/18)
 ## Problems
 
 1. pytest stopped before the first test. pytest-asyncio 1.5.0 warns when `asyncio_default_fixture_loop_scope` is not set, and warnings are errors here. Section 5.4 of the spec did not have the setting. It is in `pyproject.toml` and in the spec now.
-2. The first review broke the check on purpose and found two lines that could not fail. `python` said that the environment is clean although `uv.lock` did not fit, because `uv run` had already written a new one. `subnet` only looked at the last route of every device, so it said "free" next to a VPN that has the whole range. Both are fixed. Every line of the check now has a test with a laptop on which it has to fail, except `loopback`, `node` and `skills`.
+2. The first review broke the check on purpose and found two lines that could not fail. `python` said that the environment is clean although `uv.lock` did not fit, because `uv run` had already written a new one. `subnet` only looked at the last route of every device, so it said "free" next to a VPN that has the whole range. Both are fixed. Every line that counts now has a test with a laptop on which it has to fail.
 3. The same review found that nothing tested `common.py`, which every later check stands on. It has its own tests now. They also showed that a colored output or a run that dies without a word confused it.
-4. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+4. The second review found 13 more, and most of them were about what the harness says when something around it is broken:
+   - `labs.other` said that no other lab is running when Docker did not answer at all.
+   - `loopback` passed with the loopback interface switched off, because it only bound two addresses. It connects from one to the other now. That also answers V9 of the spec: on this laptop, where WSL runs in its default network mode, these addresses reach each other.
+   - pytest and TShark had no time limit, so one thread that never ends would have kept a check waiting forever.
+   - A test that could not be imported showed up as `complete after  s` in the checks that run local tests, without any reason.
+   - Nothing tested the switches `--locked` and `--check` of the line `python`, so the defect of the first review could have come back.
+5. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 

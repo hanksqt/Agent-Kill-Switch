@@ -13,10 +13,10 @@ import json
 import os
 import platform
 import re
-import socket
 import subprocess
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from socket import create_connection, create_server
 
 from arlp import ROOT
 from arlp.checks.common import find, sh
@@ -95,7 +95,10 @@ def docker() -> tuple[bool, str]:
     version = sh("docker", "version", "--format", "{{.Server.Version}}")
     if not version:
         return False, "no Docker server answers"
-    if "Docker Desktop" in sh("docker", "info", "--format", "{{.OperatingSystem}}"):
+    system = sh("docker", "info", "--format", "{{.OperatingSystem}}")
+    if not system:
+        return False, f"{version}, docker info gives no answer"
+    if "Docker Desktop" in system:
         return False, f"{version}, Docker Desktop, need Docker Engine inside WSL"
     return True, f"{version}, native engine"
 
@@ -109,7 +112,10 @@ def containerlab() -> tuple[bool, str]:
 
 
 def labs() -> tuple[bool, str]:
-    names = other_labs(sh("docker", "ps", "--format", '{{.Label "containerlab"}}').splitlines())
+    running = sh("docker", "ps", "--format", '{{.Label "containerlab"}}')
+    if not running and not sh("docker", "version", "--format", "{{.Server.Version}}"):
+        return False, "not known, no Docker server answers"
+    names = other_labs(running.splitlines())
     if names:
         return False, f"stop these from their own repos first: {' '.join(names)}"
     return True, "no other containerlab lab is running"
@@ -121,22 +127,23 @@ def subnet() -> tuple[bool, str]:
     reachable = sh("ip", "-j", "route")
     if not bridges or not reachable:
         return False, f"{LAB_SUBNET}: not known, docker network or ip route gives no answer"
-    networks = {
-        net["Name"]: [c["Subnet"] for c in net["IPAM"]["Config"] or [] if "Subnet" in c]
-        for net in json.loads(bridges)
-    }
-    if LAB_NETWORK not in networks:  # our own bridge would show up as a route
-        networks |= routes(reachable)
+    networks = routes(reachable)
+    for net in json.loads(bridges):
+        if net["Name"] == LAB_NETWORK:  # the route to our own bridge is no foreign one
+            options = net.get("Options") or {}
+            bridge = options.get("com.docker.network.bridge.name", f"br-{net['Id'][:12]}")
+            networks.pop(f"route via {bridge}", None)
+        networks[net["Name"]] = [c["Subnet"] for c in net["IPAM"]["Config"] or [] if "Subnet" in c]
     users = foreign_users(networks, LAB_SUBNET)
     return not users, f"{LAB_SUBNET} is {'used by ' + ', '.join(users) if users else 'free'}"
 
 
 def loopback() -> tuple[bool, str]:
-    addresses = ("127.1.1.2", "127.3.8.2")
-    for address in addresses:
-        with socket.socket() as probe:
-            probe.bind((address, 0))
-    return True, f"{' and '.join(addresses)} can be bound"
+    """The programs of the local lab have addresses like these and connect to each other."""
+    one, other = "127.1.1.2", "127.3.8.2"
+    with create_server((one, 0)) as server:
+        create_connection(server.getsockname(), 5, (other, 0)).close()
+    return True, f"{one} and {other} can be bound"
 
 
 def port() -> tuple[bool, str]:
@@ -200,9 +207,8 @@ def remote() -> tuple[bool, str]:
     """A phase is built on a branch of its own, which has to grow from main."""
     url = sh("git", "remote", "get-url", "origin")
     # The address of another host is not shown, because a password can be in it
-    origin = find(r"github\.com[:/](.+?)(?:\.git)?$", url) or (
-        "not on GitHub" if url else "missing"
-    )
+    github = r"^(?:\w+://)?(?:[^@/]+@)?github\.com[:/](.+?)(?:\.git)?$"
+    origin = find(github, url) or ("not on GitHub" if url else "missing")
     branch = sh("git", "branch", "--show-current")
     published = bool(sh("git", "rev-parse", "--verify", "origin/main"))
     # git merge-base prints a commit only if the two have a common past
@@ -212,11 +218,17 @@ def remote() -> tuple[bool, str]:
         where += f", NOT grown from {'the main of GitHub' if published else 'main'}"
     elif branch != "main":
         where += ", grown from main"
-    return origin == REPO and grown, f"origin is {origin}, {where}"
+    return origin == REPO and grown and bool(branch), f"origin is {origin}, {where}"
+
+
+def ignored_by_us(*paths: str) -> set[str]:
+    """The paths that .gitignore keeps out. A setting of this laptop would not help others."""
+    lines = sh("git", "check-ignore", "-v", *paths).splitlines()
+    return {line.partition("\t")[2] for line in lines if line.startswith(".gitignore:")}
 
 
 def claude_md() -> tuple[bool, str]:
-    ignored = sh("git", "check-ignore", "-v", "CLAUDE.md").startswith(".gitignore:")
+    ignored = bool(ignored_by_us("CLAUDE.md"))
     tracked = bool(sh("git", "log", "--all", "--oneline", "--", "CLAUDE.md")) or bool(
         sh("git", "ls-files", "CLAUDE.md")
     )
@@ -228,7 +240,7 @@ def claude_md() -> tuple[bool, str]:
 
 def private() -> tuple[bool, str]:
     paths = (".secrets/x", "run/x", "runs/x", "vendor/x")
-    ignored = sh("git", "check-ignore", *paths).split()
+    ignored = ignored_by_us(*paths)
     missing = [p for p in paths if p not in ignored]
     if missing:
         return False, f"{' '.join(missing)} NOT ignored"

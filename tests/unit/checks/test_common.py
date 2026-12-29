@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,18 @@ def test_a_command_that_is_missing_or_fails_says_nothing():
     assert common.sh("no-such-command") == ""
 
 
+def test_a_command_that_nobody_may_look_for_or_that_hangs_says_nothing_too(tmp_path, monkeypatch):
+    (tmp_path / "locked").mkdir(mode=0)
+    monkeypatch.setenv("PATH", str(tmp_path / "locked"))  # PermissionError, not FileNotFoundError
+    assert common.sh("no-such-command") == ""
+
+    def hangs(argv, timeout, **_):
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(subprocess, "run", hangs)
+    assert common.sh("npm", "--version") == ""
+
+
 def test_the_output_of_tests_that_pass(project):
     (project / "unit/test_x.py").write_text(GOOD)
     assert "seen" in common.pytest("-rP", "tests/unit/test_x.py")
@@ -67,6 +80,39 @@ def test_settings_of_the_shell_change_nothing(project, monkeypatch):
     (project / "unit/test_x.py").write_text(GOOD)
     assert common.passed("tests/unit/test_x.py") == 2
     assert common.names("unit/test_x") == ["test_one", "test_two"]
+    (project / "local/test_y.py").write_text(GOOD)
+    assert common.local_tests("test_y")("test_y", "test_one", "fine")() == (True, "fine")
+    (project / "unit/test_x.py").write_text("import nothing_of_that_name\n")
+    with pytest.raises(AssertionError, match="No module named"):
+        common.pytest("tests/unit/test_x.py")
+
+
+def test_a_test_that_never_ends_is_an_error(project, monkeypatch):
+    """pytest's own time limit does not cover a thread that a test has left behind."""
+    monkeypatch.setattr(common, "LIMIT", 2)
+    (project / "unit/test_x.py").write_text(
+        "import threading, time\n\ndef test_x():\n"
+        "    threading.Thread(target=time.sleep, args=[30]).start()\n"
+    )
+    with pytest.raises(subprocess.TimeoutExpired):
+        common.pytest("tests/unit/test_x.py")
+
+
+def test_a_local_test_that_never_ends_costs_only_the_checks_that_need_it(project, monkeypatch):
+    for name in ("good", "hangs"):
+        (project / f"local/test_{name}.py").write_text(GOOD)
+    ends = common.subprocess.run
+
+    def run(argv, **options):
+        if argv[-1] == "tests/local/test_hangs.py::test_one":
+            raise subprocess.TimeoutExpired(argv, 900)
+        return ends(argv, **options)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    shown = common.local_tests("test_good", "test_hangs")
+    assert shown("test_good", "test_one", "fine")() == (True, "fine")
+    with pytest.raises(subprocess.TimeoutExpired):
+        shown("test_hangs", "test_two", "fine")()
 
 
 def test_a_check_needs_every_test_that_it_names(project):
@@ -101,11 +147,22 @@ def test_local_tests_run_once_and_each_check_looks_at_its_own(project):
 
 
 @pytest.mark.parametrize(
+    ("text", "why"),
+    [("import nothing_of_that_name\n", "No module named"), ("def x():\n    pass\n", "no tests")],
+)
+def test_local_tests_that_cannot_run_say_why(project, text, why):
+    (project / "local/test_stop.py").write_text(text)
+    with pytest.raises(AssertionError, match=why):
+        common.local_tests("test_stop")("test_stop", "test_a_stop", "complete after {} s")()
+
+
+@pytest.mark.parametrize(
     ("script", "why"),
     [
         ("echo packets", None),
         ("echo Lua: syntax error >&2; echo packets", "syntax error"),  # to TShark that is fine
         ("echo no such field >&2; exit 1", "no such field"),
+        ("sleep 30", "timed out"),
     ],
 )
 def test_a_broken_dissector_is_an_error(tmp_path, monkeypatch, script, why):
@@ -116,8 +173,9 @@ def test_a_broken_dissector_is_an_error(tmp_path, monkeypatch, script, why):
     (tmp_path / "tshark").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
     monkeypatch.setattr(common, "ROOT", tmp_path)
+    monkeypatch.setattr(common, "LIMIT", 2)
     if why:
-        with pytest.raises(AssertionError, match=why):
+        with pytest.raises((AssertionError, subprocess.TimeoutExpired), match=why):
             common.tshark(tmp_path / "x.pcap")
     else:
         assert common.tshark(tmp_path / "x.pcap") == "packets\n"

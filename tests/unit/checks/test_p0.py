@@ -5,6 +5,8 @@ everything behind the TShark versions is new.
 """
 
 import json
+import re
+import socket
 import subprocess
 from pathlib import Path
 
@@ -75,7 +77,10 @@ LAPTOP = {
     "uv --version": "uv 0.14.0",
     f"git -C {p0.SOURCE} cat-file -t 1e014c5": "commit",
     "git check-ignore -v CLAUDE.md": ".gitignore:2:CLAUDE.md\tCLAUDE.md",
-    "git check-ignore .secrets/x run/x runs/x vendor/x": ".secrets/x\nrun/x\nruns/x\nvendor/x",
+    "git check-ignore -v .secrets/x run/x runs/x vendor/x": (
+        ".gitignore:3:.secrets/\t.secrets/x\n.gitignore:5:/run/\trun/x\n"
+        ".gitignore:6:/runs/\truns/x\n.gitignore:7:/vendor/\tvendor/x"
+    ),
     "node --version": "v26.15.1",
 }
 
@@ -98,6 +103,7 @@ def vpn(*networks):
         (p0.kernel, "with sch_netem", "modinfo -n sch_netem", "", "WITHOUT sch_netem"),
         (p0.docker, "29.10.2, native", "docker version", "", "no Docker server"),
         (p0.docker, "29.10.2, native", "docker info", "Docker Desktop", "need Docker Engine"),
+        (p0.docker, "29.10.2, native", "docker info", "", "docker info gives no answer"),
         (p0.containerlab, "0.83.0, user in", "id -nG", "me docker", "user NOT in clab_admins"),
         (p0.containerlab, "0.83.0", "containerlab", "version: 0.84.0", "found 0.84.0, need 0.83.0"),
         (p0.containerlab, "0.83.0", "containerlab", "", "found none"),
@@ -125,9 +131,10 @@ def vpn(*networks):
         (
             p0.private,
             "and vendor/x are",
-            "git check-ignore .s",
-            "run/x\nruns/x",
-            "vendor/x NOT ign",
+            "git check-ignore -v .s",
+            ".gitignore:3:.secrets/\t.secrets/x\n.git/info/exclude:7:run\trun/x\n"
+            ".gitignore:6:/runs/\truns/x",
+            "run/x vendor/x NOT ign",
         ),
     ],
 )
@@ -142,11 +149,41 @@ def test_one_wrong_answer_fails_its_line(laptop, monkeypatch, check, good, comma
     assert bad in line
 
 
-def test_our_own_bridge_is_no_foreign_route(laptop):
-    ours = {"Name": "arlp-mgmt", "IPAM": {"Config": [{"Subnet": SUBNET}]}}
+@pytest.mark.parametrize(
+    ("more", "device"),
+    [
+        ({"Id": "1a2b3c4d5e6f7a8b9c"}, "br-1a2b3c4d5e6f"),
+        ({"Id": "1a2b", "Options": {"com.docker.network.bridge.name": "lab"}}, "lab"),
+    ],
+)
+def test_our_own_bridge_is_no_foreign_route_but_a_vpn_next_to_it_is(laptop, more, device):
+    ours = {"Name": "arlp-mgmt", "IPAM": {"Config": [{"Subnet": SUBNET}]}, **more}
     laptop["docker network inspect 1a 2b"] = json.dumps([*BRIDGES, ours])
-    laptop["ip -j route"] = json.dumps([*ROUTES, {"dst": SUBNET, "dev": "br-1a2b3c"}])
+    bridge = {"dst": SUBNET, "dev": device}
+    laptop["ip -j route"] = json.dumps([*ROUTES, bridge])
     assert p0.subnet() == (True, f"{SUBNET} is free")
+    laptop["ip -j route"] = json.dumps([*ROUTES, bridge, {"dst": "172.20.50.0/25", "dev": "tun0"}])
+    assert p0.subnet() == (False, f"{SUBNET} is used by route via tun0")
+
+
+def test_without_docker_nobody_knows_whether_another_lab_runs(laptop):
+    laptop['docker ps --format {{.Label "containerlab"}}'] = ""
+    assert p0.labs() == (True, "no other containerlab lab is running")  # no container at all
+    laptop["docker version --format {{.Server.Version}}"] = ""
+    assert p0.labs() == (False, "not known, no Docker server answers")
+
+
+def test_the_loopback_line_needs_a_real_connection(monkeypatch):
+    ends = []
+
+    def connect(address, timeout, source):
+        connection = socket.create_connection(address, timeout, source)
+        ends.append((connection.getsockname()[0], connection.getpeername()[0]))
+        return connection
+
+    monkeypatch.setattr(p0, "create_connection", connect)
+    assert p0.loopback() == (True, "127.1.1.2 and 127.3.8.2 can be bound")
+    assert ends == [("127.3.8.2", "127.1.1.2")]
 
 
 def test_a_small_laptop_or_root_fails_its_line(laptop, monkeypatch):
@@ -193,10 +230,22 @@ def test_a_tool_that_differs_from_its_pin_fails_its_line(tmp_path, monkeypatch):
 def test_the_python_line(laptop, monkeypatch, uv, version, code, verdict, line):
     laptop["uv --version"] = f"uv {uv}"
     monkeypatch.setattr(p0.platform, "python_version", lambda: version)
-    monkeypatch.setattr(
-        subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, code)
-    )
+    asked = []
+
+    def run(argv, **_):
+        asked.append(" ".join(argv))
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", run)
     assert p0.python() == (verdict, line)
+    # Without --locked or --check, uv would make a lock file or an environment that fits
+    assert asked == ["uv sync --locked --all-extras --check --inexact"]
+
+
+def test_no_target_of_the_makefile_writes_a_new_lock_file():
+    makefile = (p0.ROOT / "Makefile").read_text()
+    runs = re.findall(r"(?:\$\(UV\)|\buv) run(?: --\S+)?", makefile)
+    assert set(runs) - {"uv run"} == {"$(UV) run --frozen"}, runs
 
 
 @pytest.fixture
@@ -227,8 +276,8 @@ def test_a_branch_that_grows_from_main_belongs_to_the_repo(repo):
     git("switch", "-c", "feat/phase-9")
     commit("work")
     assert p0.remote() == (True, f"{OURS}, branch feat/phase-9, grown from main")
-    git("switch", "--detach")
-    assert p0.remote() == (True, f"{OURS}, no branch, grown from main")
+    git("switch", "--detach")  # work on no branch is easy to lose
+    assert p0.remote() == (False, f"{OURS}, no branch, grown from main")
 
 
 def test_a_clone_that_never_had_a_main_of_its_own_knows_the_one_of_github(repo):
@@ -250,7 +299,20 @@ def test_another_origin_or_a_history_apart_from_main_does_not(repo):
     git("switch", "main")
     git("remote", "set-url", "origin", "https://github.com/hanksqt/Agent-Border-Router.git")
     assert p0.remote() == (False, "origin is hanksqt/Agent-Border-Router, branch main")
-    git("remote", "set-url", "origin", "https://me:secret@git.corp.example/x.git")
-    assert p0.remote() == (False, "origin is not on GitHub, branch main")
+    for address in (
+        "https://me:secret@git.corp.example/x.git",
+        "https://notgithub.com/hanksqt/Agent-Kill-Switch.git",
+        "https://git.corp.example/github.com/hanksqt/Agent-Kill-Switch.git",
+        "https://github.com.corp.example/hanksqt/Agent-Kill-Switch.git",
+    ):
+        git("remote", "set-url", "origin", address)
+        assert p0.remote() == (False, "origin is not on GitHub, branch main")
+    for address in (
+        "git@github.com:hanksqt/Agent-Kill-Switch.git",
+        "ssh://git@github.com/hanksqt/Agent-Kill-Switch.git",
+        "https://me:secret@github.com/hanksqt/Agent-Kill-Switch",
+    ):
+        git("remote", "set-url", "origin", address)
+        assert p0.remote() == (True, f"{OURS}, branch main")
     git("remote", "remove", "origin")
     assert p0.remote() == (False, "origin is missing, branch main")
