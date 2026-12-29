@@ -558,6 +558,26 @@ def test_a_section_that_is_no_section_is_one_problem(read):
             assert line.startswith(path) and "YAML" not in line
 
 
+def test_every_shared_key_and_every_name_that_is_there_twice_is_a_problem(read):
+    with pytest.raises(ValueError) as error:
+        read(
+            {
+                ("issuers", "a.example"): NEW,
+                ("issuers", "b.example"): NEW,
+                ("issuers", "c.example"): GW1,
+                ("issuers", "d.example"): GW1,
+                "signals": [SOAR | {"issuer": name} for name in ("x", "y", "x", "y", "x", "z")],
+            },
+            ISSUER,
+        )
+    assert sorted(problems(error)) == [
+        "issuers: a.example and b.example have the same key",
+        "issuers: c.example and d.example have the same key",
+        "signals: x is there twice",
+        "signals: y is there twice",
+    ]
+
+
 def test_all_problems_come_in_one_message(read):
     with pytest.raises(ValueError) as error:
         read(

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import ssl
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from ipaddress import IPv4Address
@@ -151,10 +152,10 @@ class Section(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-def _checked(value: Any, check: Check, problem: str | None) -> Any:
-    """The value after its own check. A problem that another key shows is told together with its own
+def _checked(value: Any, check: Check, others: list[str]) -> Any:
+    """The value after its own check. Problems that another key shows are told together with its own
     ones, or an operator would only see it at the next start."""
-    problems: list[tuple[tuple[int | str, ...], str]] = [((), problem)] if problem else []
+    problems: list[tuple[tuple[int | str, ...], str]] = [((), text) for text in others]
     try:
         checked = check(value)
     except ValidationError as error:
@@ -222,7 +223,7 @@ class Timers(Section):
             "lease_ms must be more than interval_ms and margin_ms together, "
             "or gateways open and close all the time"
         )
-        return _checked(margin, check, text if lease and lease <= least else None)
+        return _checked(margin, check, [text] if lease and lease <= least else [])
 
 
 class Tokens(Section):
@@ -249,7 +250,7 @@ class Transmitter(Section):
     def _one_way_to_the_keys(cls, metadata: Any, check: Check, info: ValidationInfo) -> Any:
         no_key = info.data.get("key", "wrong") is None
         text = "needs either key or metadata"
-        return _checked(metadata, check, text if no_key == (metadata is None) else None)
+        return _checked(metadata, check, [text] if no_key == (metadata is None) else [])
 
 
 class NodeConfig(Section):
@@ -277,20 +278,20 @@ class NodeConfig(Section):
             if isinstance(key, str):
                 names.setdefault(key, []).append(str(name))
         same = [" and ".join(both) for both in names.values() if len(both) > 1]
-        return _checked(issuers, check, f"{same[0]} have the same key" if same else None)
+        return _checked(issuers, check, [f"{both} have the same key" for both in same])
 
     @field_validator("neighbors", mode="wrap")
     @classmethod
     def _only_others(cls, neighbors: Any, check: Check, info: ValidationInfo) -> Any:
         own = info.data.get("name")
         text = f"{own} is this node itself"
-        return _checked(neighbors, check, text if _lists(own, neighbors) else None)
+        return _checked(neighbors, check, [text] if _lists(own, neighbors) else [])
 
     @field_validator("lab", mode="wrap")
     @classmethod
     def _only_in_the_lab(cls, lab: Any, check: Check) -> Any:
         text = "lab switches need ARLP_LAB=1 in the environment"
-        return _checked(lab, check, None if lab is None or in_the_lab() else text)
+        return _checked(lab, check, [] if lab is None or in_the_lab() else [text])
 
 
 class GatewayConfig(NodeConfig):
@@ -302,7 +303,7 @@ class GatewayConfig(NodeConfig):
     def _not_itself(cls, issuers: Any, check: Check, info: ValidationInfo) -> Any:
         own = info.data.get("name")
         text = f"{own} is this gateway itself"
-        return _checked(issuers, check, text if _lists(own, issuers) else None)
+        return _checked(issuers, check, [text] if _lists(own, issuers) else [])
 
 
 class IssuerConfig(NodeConfig):
@@ -316,12 +317,13 @@ class IssuerConfig(NodeConfig):
         """An event only says who has sent it, and that has to lead to one audience and one key."""
         listed = signals if isinstance(signals, list) else []
         names = [one.get("issuer") for one in listed if isinstance(one, dict)]
-        twice = [name for name in names if isinstance(name, str) and names.count(name) > 1]
-        return _checked(signals, check, f"{twice[0]} is there twice" if twice else None)
+        counts = Counter(name for name in names if isinstance(name, str))
+        twice = [f"{name} is there twice" for name, count in counts.items() if count > 1]
+        return _checked(signals, check, twice)
 
     @field_validator("issuers", mode="wrap")
     @classmethod
     def _with_itself(cls, issuers: Any, check: Check, info: ValidationInfo) -> Any:
         own = info.data.get("name")
         missing = own and isinstance(issuers, dict) and own not in issuers
-        return _checked(issuers, check, f"the key of {own} itself is missing" if missing else None)
+        return _checked(issuers, check, [f"the key of {own} itself is missing"] if missing else [])

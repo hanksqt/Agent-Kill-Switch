@@ -55,6 +55,19 @@ def test_a_public_key_that_does_not_fit_on_the_disk_is_an_error(tmp_path):
     assert not (tmp_path / "signing.key").exists()  # nobody knows its public key, so try again
 
 
+def test_without_an_output_there_is_no_new_key(tmp_path):
+    """Python writes nothing then, and does not complain either."""
+    file = tmp_path / "signing.key"
+    done = subprocess.run(
+        ["sh", "-c", 'exec "$@" >&-', "sh", sys.executable, "-m", "arlp", "key", "new", file],
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert done.returncode == 1
+    assert done.stderr.startswith("error: ") and len(done.stderr.splitlines()) == 1
+    assert not file.exists()
+
+
 def test_an_error_of_ours_shows_no_variables(tmp_path):
     """typer could print a box with the variables of every function, and one of them is a key."""
     code = "from arlp import cli; cli.keys.public_hex = lambda key: 1 / 0; cli.app()"

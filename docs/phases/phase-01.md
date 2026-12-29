@@ -54,7 +54,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 624 passed
+PASS project.tests: 629 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
@@ -85,11 +85,11 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - `test_layers.py` counted the dots of a relative import wrong in an `__init__.py`, so `from ..http import listener` in `arlp.wire` went through.
    - `corp.1-2` counted as the name of a node.
 4. Most of the others were about what an operator sees. A second block `neighbors` in a configuration replaced the first one without a word. A TLS key with a password made the program stop and ask for it, which nobody would see in a container. And a check of two keys was skipped when something else was wrong, so the problems came one after the other. All of them have a test that failed before the fix.
-5. The second review found eight more. The worst one was my own fix from the first round: a key that is there twice was refused, but the message then hid every other problem of the file. The others:
+5. The second review found eight more. The worst one was my own fix from the first round: a key that is there twice was refused, but the message then hid every other problem of the file. Among the others:
    - A line that `fsync` had confirmed could be spoiled by the next one, because its line break only came with that next line. After a power cut the two could have become one line that nobody can read. Every line has a line break on both sides now.
    - `test_structure.py` did not know the folders below `results/`, so Phase 9 could not have committed its records.
    - The reviewer broke 154 lines and 29 changes went unnoticed. The ones that weaken a rule of the spec have a test now, for example that only a DNS name in a certificate counts and no URI, and that an empty test file is not a test.
-6. The third review found seven, and the configuration was in it again. A check of two keys ran when another key was wrong, but not when the value itself was wrong too. So an issuer with a damaged key for `soc2` and no key of its own only heard about the first one. I had fixed this one case after the other, so now a test takes 22 mistakes and puts every two of them into one file: both have to be named. The others:
+6. The third review found seven, and the configuration was in it again. A check of two keys ran when another key was wrong, but not when the value itself was wrong too. So an issuer with a damaged key for `soc2` and no key of its own only heard about the first one. I had fixed this one case after the other, so now a test takes 22 mistakes and puts every two of them into one file: both have to be named. Among the others:
    - The core was allowed to import `in_the_lab()`, which reads the environment.
    - The line `ci` looked at the newest run that GitHub lists under `main`, and a pull request from the `main` of a fork is listed there too. It asks for the run of our commit now.
    - Phase 12 in the spec still had the issuer remember the audience of Keycloak, which D46 had given up.
@@ -117,6 +117,11 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - Everybody on the machine could read the file with the TLS secrets of the lab.
    - The line `clock.jump` named two cases and did not count them. The check asks the clock itself now.
    - This page left out Section 3.12, and it said that four decisions are stricter than the plan when it is more than twice as many.
+
+10. The seventh review found four:
+   - Two of the checks in the configuration named only the first problem of their kind. With two pairs of issuers that share a key, the second pair only came up at the next start.
+   - `arlp key new` with a closed output said nothing and left a key behind whose public part nobody had seen.
+   - One change of the spec had no reason in the decisions, and two lists on this page were shorter than the numbers in front of them.
 
 ## Not proven
 

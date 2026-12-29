@@ -5,6 +5,7 @@ The way errors are printed is copied from Agent-Border-Router src/abr/cli.py, co
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,6 +40,8 @@ def key_new(file: Annotated[Path, typer.Argument(help="Where to write the privat
     """Create a signing key and print its public key, for the configuration of the others."""
     private = keys.new_key()
     with _one_line_errors():
+        if sys.stdout is None:  # the shell has closed it, and nothing would complain
+            raise OSError("there is no output for the public key")
         keys.save_private(file, private)
         try:
             typer.echo(keys.public_hex(private))
