@@ -58,13 +58,17 @@ def test_the_id_of_an_entry_is_read_and_written():
         "soc1.corp.example/010/8a4ddf08",
         "soc1.corp.example/10/8A4DDF08",
         "soc1.corp.example/10/8a4ddf0",
-        "soc1.corp.example/10/8a4ddf080",
         "SOC1.corp.example/10/8a4ddf08",
     ],
 )
 def test_a_broken_id_is_refused(text):
     with pytest.raises(ValueError, match="not the ID of an entry"):
         EntryId.parse(text)
+
+
+def test_more_of_the_hash_is_no_better_id():
+    with pytest.raises(ValueError, match="not the ID of an entry"):
+        EntryId.parse("soc1.corp.example/10/8a4ddf080")
 
 
 @pytest.mark.parametrize(
