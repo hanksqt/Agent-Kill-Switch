@@ -7,6 +7,7 @@ The models are others.
 import copy
 import ssl
 from ipaddress import IPv4Address
+from itertools import combinations
 from pathlib import Path
 
 import pytest
@@ -65,7 +66,7 @@ def read(folder):
             *way, last = path if isinstance(path, tuple) else (path,)
             node = tree
             for part in way:
-                node = node.setdefault(part, {})
+                node = node[part] if isinstance(node, list) else node.setdefault(part, {})
             if value is None:
                 del node[last]
             else:
@@ -161,6 +162,8 @@ def test_every_other_key_of_an_issuer(read):
         {"state": "state", "signals": [SOAR, keycloak], "readers": ["soar.corp.example"]}, ISSUER
     )
     assert (config.state, config.readers) == (Path("state"), ("soar.corp.example",))
+    keys = {name: key.public_bytes_raw().hex() for name, key in config.issuers.items()}
+    assert keys == {"soc1.corp.example": SOC1, "soc2.corp.example": SOC2}
     soar, keycloak = config.signals
     assert (soar.issuer, soar.audience) == ("https://soar.corp.example", "soc1")
     assert (soar.subjects, soar.metadata) == ("agents", None)
@@ -249,6 +252,7 @@ def test_a_missing_file(read, path):
         (("tokens", "key"), SOC1.upper()),
         (("timers", "lease_ms"), 0),
         (("timers", "margin_ms"), -1),
+        (("timers", "report_ms"), 2**32),  # a lease has 4 octets for its length (3.9)
         (("timers", "report_ms"), "5s"),
         (("timers", "report_ms"), "5000"),
         (("timers", "start_limit_ms"), True),
@@ -309,6 +313,17 @@ def test_a_transmitter_needs_one_way_to_its_keys_and_known_subjects(read, change
         read({"signals": [broken]}, ISSUER)
 
 
+def test_a_wrong_metadata_url_is_told_both_forms(read):
+    keycloak = SOAR | {"metadata": "http://localhost:8180/realms/corp"}
+    del keycloak["key"]
+    with pytest.raises(ValueError) as error:
+        read({"signals": [keycloak]}, ISSUER)
+    assert problems(error) == [
+        "signals.0.metadata: expected an https URL with a name, or http://127.0.0.1:8180/... on "
+        "this machine"
+    ]
+
+
 @pytest.mark.parametrize(
     ("subjects", "place"),
     [
@@ -361,6 +376,21 @@ def test_a_lease_has_to_be_longer_than_the_interval_and_the_margin(read):
     assert read({"timers": {"lease_ms": 2501}}).timers.lease_ms == 2501
 
 
+@pytest.mark.parametrize(
+    ("wrong", "lease", "count"),
+    [
+        ({"interval_ms": "2s"}, 501, 2),
+        ({"interval_ms": "2s"}, 502, 1),  # an interval of 1 ms would do
+        ({"margin_ms": 0}, 2001, 2),
+        ({"margin_ms": 0}, 2002, 1),
+    ],
+)
+def test_a_wrong_timer_counts_as_the_best_that_it_could_be(read, wrong, lease, count):
+    with pytest.raises(ValueError) as error:
+        read({"timers": {"lease_ms": lease} | wrong})
+    assert len(problems(error)) == count
+
+
 @pytest.mark.parametrize("value", [None, "", "0", "yes"])
 def test_lab_switches_need_the_lab(read, monkeypatch, value):
     if value is not None:
@@ -368,6 +398,10 @@ def test_lab_switches_need_the_lab(read, monkeypatch, value):
     with pytest.raises(ValueError) as error:
         read({"lab": {"mode": "push"}})
     assert problems(error) == ["lab: lab switches need ARLP_LAB=1 in the environment"]
+
+
+def test_an_empty_section_for_the_lab_is_no_switch(read):
+    assert read(text=GATEWAY + "lab:\n").lab is None
 
 
 @pytest.mark.parametrize(
@@ -391,6 +425,77 @@ def test_a_check_of_two_keys_hides_no_other_problem(read, changes, text, places)
     with pytest.raises(ValueError) as error:
         read(changes, text)
     assert {line.partition(":")[0] for line in problems(error)} == places
+
+
+# One wrong thing each. The first ones of both lists are those that need two keys to see
+MISTAKES = [
+    (GATEWAY, ("neighbors", "gw1.corp.example"), "10.1.1.2"),
+    (GATEWAY, ("issuers", "gw1.corp.example"), GW1),
+    (GATEWAY, ("timers", "lease_ms"), 2),
+    (GATEWAY, "lab", {"mode": "poll"}),
+    (GATEWAY, ("tls", "key"), "nowhere"),
+    (GATEWAY, ("arlp", "port"), 0),
+    (GATEWAY, ("issuers", "soc2.corp.example"), "8139"),
+    (GATEWAY, ("issuers", "SOC3"), SOC1),
+    (GATEWAY, ("neighbors", "gw2.corp.example"), "10.1.2"),
+    (GATEWAY, ("neighbors", "GW3"), "10.1.3.2"),
+    (GATEWAY, ("timers", "margin_ms"), 2**32),
+    (GATEWAY, ("timers", "interval_ms"), "2s"),
+    (GATEWAY, ("timers", "report"), 5),
+    (GATEWAY, ("tokens", "key"), None),
+    (ISSUER, ("issuers", "soc1.corp.example"), None),
+    (ISSUER, ("signals", 0, "metadata"), "https://soar.corp.example/x"),  # and there is a key
+    (ISSUER, ("neighbors", "soc1.corp.example"), "10.1.11.2"),
+    (ISSUER, ("issuers", "soc2.corp.example"), "8139"),
+    (ISSUER, ("signals", 0, "key"), "8a88"),
+    (ISSUER, ("signals", 0, "subjects"), "everybody"),
+    (ISSUER, ("signals", 0, "audience"), None),
+    (ISSUER, "readers", ["SOAR"]),
+]
+
+
+def test_two_mistakes_are_two_problems(read):
+    def wrong(text, *changes):
+        with pytest.raises(ValueError) as error:
+            read({"signals": [SOAR]} | dict(changes) if text is ISSUER else dict(changes), text)
+        return sorted(problems(error))
+
+    for (text, *one), (other_text, *two) in combinations(MISTAKES, 2):
+        if text is other_text:
+            [first], [second] = wrong(text, one), wrong(text, two)
+            assert wrong(text, one, two) == sorted([first, second])
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "second"),
+    [
+        (("signals", 0, "metadata"), "soar", "expected an https URL"),
+        ("lab", 5, "Input should be a valid dictionary"),
+        ("lab", {1: 2}, "Input should be a valid string"),
+    ],
+)
+def test_one_value_can_have_two_problems(read, path, value, second):
+    with pytest.raises(ValueError) as error:
+        read({"signals": [SOAR], path: value}, ISSUER)
+    assert len(problems(error)) == 2
+    assert any(second in line for line in problems(error))
+
+
+@pytest.mark.parametrize("name", [None, "SOC1"])
+def test_nobody_compares_with_a_name_that_is_wrong(read, name):
+    with pytest.raises(ValueError) as error:
+        read({"name": name, ("neighbors", None): "10.1.1.2"}, ISSUER)
+    assert {line.partition(":")[0] for line in problems(error)} == {"name", "neighbors.None.[key]"}
+
+
+def test_a_section_that_is_no_section_is_one_problem(read):
+    """The checks that need two keys must not fall over it."""
+    for path in ("issuers", "neighbors", "timers", "signals"):
+        for value in (5, "gw1.corp.example", ["gw1.corp.example"]):
+            with pytest.raises(ValueError) as error:
+                read({path: value}, ISSUER)
+            [line] = problems(error)
+            assert line.startswith(path) and "YAML" not in line
 
 
 def test_all_problems_come_in_one_message(read):

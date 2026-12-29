@@ -31,7 +31,7 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `docs/decisions.md` | D1 to D30 from the plan, and everything I decide while building |
 | `specs/phase-1/plan.md` | The plan this phase was built from |
 | `pyproject.toml` | New: `README.md` is the description of the package |
-| `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.22, 4.11, 5.1, 5.2, 5.5, 5.6 and this phase. The reasons are in `docs/decisions.md` |
+| `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.22, 4.11, 5.1, 5.2, this phase, and a sentence in Phase 12. The reasons are in `docs/decisions.md` |
 
 `events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, parts of `config.py`, and the checks come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top.
 
@@ -85,6 +85,11 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - A line that `fsync` had confirmed could be spoiled by the next one, because its line break only came with that next line. After a power cut the two could have become one line that nobody can read. Every line has a line break on both sides now.
    - `test_structure.py` did not know the folders below `results/`, so Phase 9 could not have committed its records.
    - The reviewer broke 154 lines and 29 changes went unnoticed. The ones that weaken a rule of the spec have a test now, for example that only a DNS name in a certificate counts and no URI, and that an empty test file is not a test.
+6. The third review found seven, and the configuration was in it again. A check of two keys ran when another key was wrong, but not when the value itself was wrong too. So an issuer with a damaged key for `soc2` and no key of its own only heard about the first one. I had fixed this one case after the other, so now a test takes 22 mistakes and puts every two of them into one file: both have to be named. The others:
+   - The core was allowed to import `in_the_lab()`, which reads the environment.
+   - The line `ci` looked at the newest run that GitHub lists under `main`, and a pull request from the `main` of a fork is listed there too. It asks for the run of our commit now.
+   - Phase 12 in the spec still had the issuer remember the audience of Keycloak, which D46 had given up.
+   - A wrong `metadata` got a message about the address of a tool server. The message names the two forms that are allowed now.
 
 ## Not proven
 

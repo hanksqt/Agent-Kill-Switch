@@ -1515,7 +1515,7 @@ readers: [soar]               # who may ask an issuer about stops over HTTPS
 
 ### 4.11 Configuration
 
-One YAML file per program, `/etc/arlp/<role>.yaml`. Unknown keys and keys that are there twice are an error, and all problems of a file come in one message. There is no reload. A gateway needs 2 s for a restart, and then it has everything again.
+One YAML file per program, `/etc/arlp/<role>.yaml`. Unknown keys and keys that are there twice are an error, and all problems of a file come in one message, also two problems of the same value. Of a key that is there twice, only the last value is checked further, because the file does not say which one is meant. There is no reload. A gateway needs 2 s for a restart, and then it has everything again.
 
 | Key | Default | Roles | Meaning |
 |---|---|---|---|
@@ -1923,10 +1923,11 @@ The folders in a container are the usual ones of a Linux service (`/etc`, `/var/
 
 | Layer | Modules | Outside packages | Must not import |
 |---|---|---|---|
+| 0 | `arlp` itself: the version, the folder of the repo, `LabNotReady`, and `in_the_lab()`, which reads `ARLP_LAB` | none | |
 | 1 | `arlp.names`, `arlp.clock`, `arlp.events`, `arlp.jsonl` | none | |
 | 1 | `arlp.guard` | none, only the standard library | anything else of `arlp` except `arlp.clock` |
 | 2 | `arlp.wire`, `arlp.crypto` | cryptography | |
-| 3 | `arlp.core` | none directly | `arlp.clock`, `arlp.events`, `arlp.jsonl`, `arlp.crypto.keys`, `arlp.crypto.pki`, and all of the standard library except the parts that only compute, such as `dataclasses`, `enum` and `collections`. No `asyncio`, `socket`, `ssl`, `threading`, `time`, `datetime`, `os`, `pathlib` or `random` |
+| 3 | `arlp.core` | none directly | Anything from `arlp` itself, `arlp.clock`, `arlp.events`, `arlp.jsonl`, `arlp.crypto.keys`, `arlp.crypto.pki`, and all of the standard library except the parts that only compute, such as `dataclasses`, `enum` and `collections`. No `asyncio`, `socket`, `ssl`, `threading`, `time`, `datetime`, `os`, `pathlib` or `random` |
 | 4 | `arlp.session`, `arlp.http`, `arlp.config`, `arlp.admin`, `arlp.ask` | httpx, uvicorn, starlette, pydantic, PyYAML | |
 | 5 | `arlp.gateway`, `arlp.issuer` | PyJWT | |
 | 6 | `arlp.cli` | typer | `arlp.lab` at the top of the file. Its lab commands import it when they run |
@@ -2692,7 +2693,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
 5. **Watch out for:**
    1. The kit has its own idea of a wrong `Host`. If the adapter corrects it, two checks fail through the gateway.
    2. Keycloak's Shared Signals support is experimental and must be switched on with `--features=ssf`. Its outbox is emptied every 30 s by default. The test sets 500 ms.
-   3. Keycloak assigns the audience itself when the stream is created. The issuer must remember it from the answer.
+   3. Keycloak assigns the audience itself when the stream is created. `setup.py` writes the `aud` of the answer into the configuration of the issuer, which takes no other one (Section 3.22, rule 2).
    4. The subject in the event is Keycloak's user ID, a UUID. The issuer needs the map to `triage`.
    5. Keycloak must trust the lab CA to push to soc1: `--truststore-paths`.
    6. It repeats failed pushes with growing pauses, 8 times. If the issuer was not ready, look there before you look for a bug.

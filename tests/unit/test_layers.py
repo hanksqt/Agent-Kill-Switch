@@ -32,7 +32,8 @@ OUTSIDE = {
     6: {"typer"},
     7: {"mcp", "httpx2", "a2a", "anthropic"},  # mcp brings httpx2 and its client needs one
 }
-# The core computes and nothing else, so it gets the time from outside and writes no file
+# The core computes and nothing else, so it gets the time from outside and writes no file. Layer 0
+# is not for it either, because in_the_lab() reads the environment
 CORE = {
     *("__future__", "abc", "bisect", "collections", "contextlib", "dataclasses", "enum"),
     *("functools", "heapq", "itertools", "math", "operator", "typing"),
@@ -83,7 +84,7 @@ def forbidden(module, source):
         elif top == "arlp":
             lazy = module == "arlp.cli" and layer(name) == 7 and not at_the_top
             allowed = layer(name) <= own or lazy
-            allowed &= not (core and inside(name, NOT_IN_THE_CORE))
+            allowed &= not (core and (layer(name) == 0 or inside(name, NOT_IN_THE_CORE)))
         elif top == "importlib":
             allowed = module in BY_NAME or own >= 7
         elif top in sys.stdlib_module_names:
@@ -152,6 +153,11 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.core.node", "from arlp.clock import Clock\n", ["arlp.clock.Clock"]),
         ("arlp.core.node", "from arlp import events, jsonl\n", ["arlp.events", "arlp.jsonl"]),
         ("arlp.core.node", "import arlp.crypto.keys\n", ["arlp.crypto.keys"]),
+        ("arlp.core.node", "from arlp import ROOT, names\n", ["arlp.ROOT"]),
+        ("arlp.core.node", "from arlp import in_the_lab\n", ["arlp.in_the_lab"]),
+        ("arlp.core.node", "from .. import in_the_lab\n", ["arlp.in_the_lab"]),
+        ("arlp.core.node", "import arlp\n", ["arlp"]),
+        ("arlp.crypto.pki", "from arlp import in_the_lab\n", []),
         ("arlp.core.node", "from arlp.crypto import pki\n", ["arlp.crypto.pki"]),
         ("arlp.core.node", "from arlp.crypto.sign import verify\n", []),
         ("arlp.core.node", "import datetime, subprocess\n", ["datetime", "subprocess"]),

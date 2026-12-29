@@ -29,6 +29,7 @@ from pydantic import (
     Tag,
     ValidationError,
     ValidationInfo,
+    ValidatorFunctionWrapHandler,
     field_validator,
 )
 
@@ -100,7 +101,12 @@ def _https_url(text: str) -> str:
 
 def _metadata_url(text: str) -> str:
     """Without TLS only on the same machine, where nobody can stand in between."""
-    _https_url(re.sub(r"\Ahttp://127\.0\.0\.1(?=[:/])", "https://localhost", text))
+    try:
+        _https_url(re.sub(r"\Ahttp://127\.0\.0\.1(?=[:/])", "https://localhost", text))
+    except ValueError:
+        raise ValueError(
+            "expected an https URL with a name, or http://127.0.0.1:8180/... on this machine"
+        ) from None
     return text
 
 
@@ -133,11 +139,38 @@ def _named(file: Path) -> Iterator[None]:
         raise ValueError(f"{file}, its key or its CA: {error}") from None
 
 
+type Check = ValidatorFunctionWrapHandler
+
+
 class Section(BaseModel):
-    """Checks that need two keys belong to the later one. A check of the whole section would only
-    run when everything else is right, and then not all problems would come in one message."""
+    """A check that needs two keys belongs to the later one and ends with _checked. A check of the
+    whole section would only run when everything else is right."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _checked(value: Any, check: Check, problem: str | None) -> Any:
+    """The value after its own check. A problem that another key shows is told together with its own
+    ones, or an operator would only see it at the next start."""
+    problems: list[tuple[tuple[int | str, ...], str]] = [((), problem)] if problem else []
+    try:
+        checked = check(value)
+    except ValidationError as error:
+        problems += [(found["loc"], found["msg"]) for found in error.errors()]
+    if problems:
+        raise ValidationError.from_exception_data(
+            "",
+            [
+                {"type": "value_error", "loc": loc, "input": value, "ctx": {"error": text}}
+                for loc, text in problems
+            ],
+        )
+    return checked
+
+
+def _lists(name: str | None, value: Any) -> bool:
+    """Whether a map that nobody has checked yet has this name. A name that is wrong is None."""
+    return name is not None and isinstance(value, dict) and name in value
 
 
 class Tls(Section):
@@ -175,16 +208,19 @@ class Timers(Section):
     start_limit_ms: Milliseconds = 1_000
     report_ms: Milliseconds = 5_000
 
-    @field_validator("margin_ms")
+    @field_validator("margin_ms", mode="wrap")
     @classmethod
-    def _can_work(cls, margin: int, info: ValidationInfo) -> int:
-        lease, interval = info.data.get("lease_ms"), info.data.get("interval_ms")
-        if lease and interval and lease <= interval + margin:
-            raise ValueError(
-                "lease_ms must be more than interval_ms and margin_ms together, "
-                "or gateways open and close all the time"
-            )
-        return margin
+    def _can_work(cls, margin: Any, check: Check, info: ValidationInfo) -> Any:
+        lease, interval = info.data.get("lease_ms"), info.data.get("interval_ms", 1)
+        try:
+            least = interval + check(margin)
+        except ValidationError:
+            least = interval + 1  # as for the interval, the best that a wrong one could be
+        text = (
+            "lease_ms must be more than interval_ms and margin_ms together, "
+            "or gateways open and close all the time"
+        )
+        return _checked(margin, check, text if lease and lease <= least else None)
 
 
 class Tokens(Section):
@@ -206,12 +242,12 @@ class Transmitter(Section):
     metadata: MetadataUrl | None = Field(default=None, validate_default=True)  # leads to the keys
     subjects: Subjects  # the names of agents, or a map from other IDs to them
 
-    @field_validator("metadata")
+    @field_validator("metadata", mode="wrap")
     @classmethod
-    def _one_way_to_the_keys(cls, metadata: str | None, info: ValidationInfo) -> str | None:
-        if "key" in info.data and (info.data["key"] is None) == (metadata is None):
-            raise ValueError("needs either key or metadata")
-        return metadata
+    def _one_way_to_the_keys(cls, metadata: Any, check: Check, info: ValidationInfo) -> Any:
+        no_key = info.data.get("key", "wrong") is None
+        text = "needs either key or metadata"
+        return _checked(metadata, check, text if no_key == (metadata is None) else None)
 
 
 class NodeConfig(Section):
@@ -230,31 +266,30 @@ class NodeConfig(Section):
     log: Path = Path("/var/log/arlp/events.jsonl")
     lab: dict[str, Any] | None = None  # arlp.lab.switches knows what is in there
 
-    @field_validator("neighbors")
+    @field_validator("neighbors", mode="wrap")
     @classmethod
-    def _only_others(cls, neighbors: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
-        if info.data.get("name") in neighbors:
-            raise ValueError(f"{info.data['name']} is this node itself")
-        return neighbors
+    def _only_others(cls, neighbors: Any, check: Check, info: ValidationInfo) -> Any:
+        own = info.data.get("name")
+        text = f"{own} is this node itself"
+        return _checked(neighbors, check, text if _lists(own, neighbors) else None)
 
-    @field_validator("lab")
+    @field_validator("lab", mode="wrap")
     @classmethod
-    def _only_in_the_lab(cls, lab: dict[str, Any] | None) -> dict[str, Any] | None:
-        if lab is not None and not in_the_lab():
-            raise ValueError("lab switches need ARLP_LAB=1 in the environment")
-        return lab
+    def _only_in_the_lab(cls, lab: Any, check: Check) -> Any:
+        text = "lab switches need ARLP_LAB=1 in the environment"
+        return _checked(lab, check, None if lab is None or in_the_lab() else text)
 
 
 class GatewayConfig(NodeConfig):
     tokens: Tokens
     routes: dict[RouteName, Route] = {}
 
-    @field_validator("issuers")
+    @field_validator("issuers", mode="wrap")
     @classmethod
-    def _not_itself(cls, issuers: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
-        if info.data.get("name") in issuers:
-            raise ValueError(f"{info.data['name']} is this gateway itself")
-        return issuers
+    def _not_itself(cls, issuers: Any, check: Check, info: ValidationInfo) -> Any:
+        own = info.data.get("name")
+        text = f"{own} is this gateway itself"
+        return _checked(issuers, check, text if _lists(own, issuers) else None)
 
 
 class IssuerConfig(NodeConfig):
@@ -262,9 +297,9 @@ class IssuerConfig(NodeConfig):
     signals: tuple[Transmitter, ...] = ()
     readers: tuple[Name, ...] = ()
 
-    @field_validator("issuers")
+    @field_validator("issuers", mode="wrap")
     @classmethod
-    def _with_itself(cls, issuers: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
-        if "name" in info.data and info.data["name"] not in issuers:
-            raise ValueError(f"the key of {info.data['name']} itself is missing")
-        return issuers
+    def _with_itself(cls, issuers: Any, check: Check, info: ValidationInfo) -> Any:
+        own = info.data.get("name")
+        missing = own and isinstance(issuers, dict) and own not in issuers
+        return _checked(issuers, check, f"the key of {own} itself is missing" if missing else None)

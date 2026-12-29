@@ -10,7 +10,7 @@ A repo that keeps private files out from its first commit, a locked Python envir
 |---|---|
 | `.gitignore` | The first commit. Keeps `CLAUDE.md`, `.secrets/`, keys, captures and everything the labs create out of git |
 | `LICENSE` | MIT, the same text as in my other repos |
-| `PROJECT_SPEC.md` | The plan for everything. Section 5.1 has `docs/phases/` now |
+| `PROJECT_SPEC.md` | The plan for everything. Section 5.1 has `docs/phases/` now. This phase also corrected Sections 5.4 to 5.6, the rules in Section 6, its own text there, and V9 in Appendix B |
 | `pyproject.toml`, `uv.lock`, `.python-version` | Python 3.14.11 and 85 locked packages. The product needs 27 of them, the rest is for the lab, the tests and the draft |
 | `Makefile` | The commands that I type and that CI runs. `make help` lists them all |
 | `scripts/fetch-tools.sh` | Downloads the TLA+ tools, Keycloak and the MCP example server into `vendor/`. This phase only runs the part for TLA+ |
