@@ -49,11 +49,11 @@ make check-p1
 
 ## The gate
 
-`make check-p1` on December 28, 2026, for commit `7a24ea6`:
+`make check-p1` on December 29, 2026:
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 403 passed
+PASS project.tests: 504 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported

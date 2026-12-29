@@ -43,11 +43,11 @@ make check-p0
 
 ## The gate
 
-`make check-p0` on December 28, 2026:
+`make check-p0` on December 29, 2026:
 
 ```
 PASS machine.cpus: 8 logical CPUs (need >= 4)
-PASS machine.memory: 11.7 GiB, 10.9 GiB available (need >= 5)
+PASS machine.memory: 11.7 GiB, 10.3 GiB available (need >= 5)
 PASS kernel: 6.18.58.1-microsoft-standard-WSL2 with sch_netem
 PASS docker: 29.10.2, native engine
 PASS containerlab: 0.83.0, user in clab_admins
