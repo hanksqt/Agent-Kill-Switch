@@ -2060,7 +2060,7 @@ The Python set was resolved and installed together: 85 packages in the lock file
 | Script | `arlp = "arlp.cli:app"` |
 | Groups | `dev` (tests, lint, types), `draft` (xml2rfc) |
 | uv | `exclude-newer = "2026-12-26T00:00:00Z"`, so a fresh resolve gives the verified set |
-| pytest | `testpaths = ["tests"]`, `pythonpath = ["tests"]`, `asyncio_mode = "auto"`, `timeout = 60`, `filterwarnings = ["error"]`, `addopts = "-m 'unit or simulation' --strict-markers --import-mode=importlib"`, markers `unit`, `simulation`, `dissector`, `local`, `lab` |
+| pytest | `testpaths = ["tests"]`, `pythonpath = ["tests"]`, `asyncio_mode = "auto"`, `asyncio_default_fixture_loop_scope = "function"` (pytest-asyncio 1.5.0 warns without it, and warnings are errors here), `timeout = 60`, `filterwarnings = ["error"]`, `addopts = "-m 'unit or simulation' --strict-markers --import-mode=importlib"`, markers `unit`, `simulation`, `dissector`, `local`, `lab` |
 | ruff | `line-length = 100`, `target-version = "py314"`, `src = ["src"]`, rules E, F, W, I, UP, B, S, with S101 allowed in tests and S603, S607 in `lab`, `checks`, `scripts` and tests |
 | mypy | `strict = true` on `src/arlp` |
 

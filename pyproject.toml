@@ -52,6 +52,7 @@ module-name = "arlp"
 testpaths = ["tests"]
 pythonpath = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"  # pytest-asyncio warns without it
 timeout = 60
 filterwarnings = ["error"]
 addopts = "-m 'unit or simulation' --strict-markers --import-mode=importlib"

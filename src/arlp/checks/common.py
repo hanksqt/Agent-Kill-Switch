@@ -1,0 +1,169 @@
+"""What more than one phase check needs: running commands, running tests, asking CI.
+
+Copied from Agent-Border-Router src/abr/checks/common.py, commit 1e014c5. Changed: the package
+name, the dissector file and its malformed field, and tests are named by their path below tests/.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from arlp import ROOT
+
+
+def sh(*argv: str) -> str:
+    """Output of a command, or an empty string when it is missing or fails."""
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=60, cwd=ROOT)
+    except FileNotFoundError:
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def find(pattern: str, text: str) -> str:
+    match = re.search(pattern, text, re.M)
+    return match.group(1) if match else ""
+
+
+_PASSED = r"^(\d+) passed(?:, \d+ deselected)? in "
+
+
+def pytest(*selection: str) -> str:
+    """The output of the selected tests. Raises if one failed, was skipped or none ran."""
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", *selection], capture_output=True, text=True, cwd=ROOT
+    )
+    if done.returncode != 0 or not find(_PASSED, done.stdout):
+        last = (done.stdout.strip() or done.stderr.strip()).splitlines()[-1]
+        why = find(r"^E +(.+)", done.stdout) or last
+        raise AssertionError(f"pytest {' '.join(selection)}: {why}")
+    return done.stdout
+
+
+def passed(*selection: str) -> int:
+    """How many of the selected tests passed."""
+    return int(find(_PASSED, pytest(*selection)))
+
+
+@cache
+def names(file: str) -> list[str]:
+    """The names of all tests in tests/<file>.py, one per case. Raises if one of them fails."""
+    marker = file.partition("/")[0]
+    output = pytest("-rA", "-m", marker, f"tests/{file}.py")
+    return re.findall(r"^PASSED \S+?::(\w+)", output, re.M)
+
+
+type Verdict = Callable[[], tuple[bool, str]]
+
+
+def missing(file: str, tests: str) -> set[str]:
+    """Which of these tests tests/<file>.py does not have. Raises if any test there fails."""
+    return {f"test_{test}" for test in tests.split()} - set(names(file))
+
+
+def tested(detail: str, files: Mapping[str, str]) -> Verdict:
+    """A check that these tests prove. The keys are files like unit/core/test_log."""
+
+    def check() -> tuple[bool, str]:
+        gone = {test for file, tests in files.items() for test in missing(file, tests)}
+        return not gone, ", ".join([detail, *(f"there is no {test}" for test in sorted(gone))])
+
+    return check
+
+
+def local_tests(*files: str) -> Callable[..., Verdict]:
+    """Makes checks out of files in tests/local.
+
+    Every test there runs once, in a process of its own, eight at a time, because they mostly wait.
+    """
+
+    def run(node: str) -> str | AssertionError:
+        try:
+            return pytest("-rP", "-m", "local", node)
+        except AssertionError as error:
+            return error
+
+    @cache
+    def results() -> dict[str, str | AssertionError]:
+        """What each test printed, or how it failed."""
+        paths = [f"tests/local/{file}.py" for file in files]
+        listed = sh(sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "local", *paths)
+        nodes = [line for line in listed.splitlines() if "::" in line]
+        with ThreadPoolExecutor(8) as pool:
+            return dict(zip(nodes, pool.map(run, nodes), strict=True))
+
+    def shown(
+        file: str, test: str, detail: str, runs: int = 1, also: Sequence[str] = ()
+    ) -> Verdict:
+        """A check that one test proves. It needs all tests of its file and of these others."""
+
+        def check() -> tuple[bool, str]:
+            output = []
+            for node, result in results().items():
+                if Path(node.partition("::")[0]).stem in (file, *also):
+                    if isinstance(result, AssertionError):
+                        raise result
+                    if re.search(rf"/{file}\.py::{test}\b", node):
+                        output.append(result)
+            seconds = find(r" after ([\d.]+) s", "\n".join(output))
+            return len(output) == runs, detail.format(seconds)
+
+        return check
+
+    return shown
+
+
+PROBLEMS = "arlp.malformed || _ws.malformed || _ws.lua.error"  # a TShark filter
+
+
+def tshark(capture: Path, *argv: str) -> str:
+    """What TShark prints for a capture, with our dissector and without the user's settings.
+
+    It works on copies in a temporary folder: AppArmor on Ubuntu 26.04 keeps it out of others.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        script = shutil.copy(ROOT / "wireshark/arlp.lua", folder)
+        packets = shutil.copy(capture, folder)
+        done = subprocess.run(
+            ["tshark", "-X", f"lua_script:{script}", "-r", packets, *argv],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "HOME": folder, "WIRESHARK_CONFIG_DIR": folder},
+        )
+    if done.returncode != 0 or "lua" in done.stderr.lower():  # a broken script is no error to it
+        raise AssertionError(f"tshark: {done.stderr.strip()[:500]}")
+    return done.stdout
+
+
+def ci_run(limit: float = 1500) -> dict[str, Any]:
+    """The finished CI run of the commit that main has on GitHub, with its jobs."""
+    head = sh("git", "ls-remote", "origin", "refs/heads/main")[:40]
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        runs = json.loads(
+            sh(
+                *("gh", "run", "list", "--branch", "main", "--workflow", "ci", "--limit", "1"),
+                *("--json", "databaseId,headSha,status"),
+            )
+            or "[]"
+        )
+        if runs and runs[0]["headSha"] == head and runs[0]["status"] == "completed":
+            fields = "conclusion,headSha,jobs"
+            run: dict[str, Any] = json.loads(
+                sh("gh", "run", "view", str(runs[0]["databaseId"]), "--json", fields)
+            )
+            return run
+        time.sleep(10)
+    raise TimeoutError(f"no finished CI run for {head[:7]} on main after {limit:.0f} s")
