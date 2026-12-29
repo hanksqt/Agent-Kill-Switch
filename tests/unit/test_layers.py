@@ -213,6 +213,21 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.core.node", "from arlp.crypto import pki\n", ["arlp.crypto.pki"]),
         ("arlp.core.node", "from arlp.crypto.sign import verify\n", []),
         ("arlp.core.node", "import datetime, subprocess\n", ["datetime", "subprocess"]),
+        (
+            "arlp.core.node",  # every name that the rule of layer 3 in Section 5.2 forbids
+            "import asyncio, socket, ssl, threading, time, datetime, os, pathlib, random\n",
+            [
+                "asyncio",
+                "socket",
+                "ssl",
+                "threading",
+                "time",
+                "datetime",
+                "os",
+                "pathlib",
+                "random",
+            ],
+        ),
         ("arlp.core.node", "import io, enum, collections.abc\n", ["io"]),
         ("arlp.core.node", "from arlp.wire import records\nfrom arlp import names\n", []),
         ("arlp.session.fsm", "import mcp, httpx\n", ["mcp"]),

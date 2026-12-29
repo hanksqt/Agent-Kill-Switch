@@ -139,6 +139,7 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - The layer test did not see a loader like `importlib` that is taken out of another module of `arlp`, nor `from arlp.names import *` in the core. mypy and ruff stopped both, and now it does too.
    - Nothing noticed when the layer test mixed up the top of a file and the inside of a function for a plain `import`.
    - `names.py` follows a file of Agent-Border-Router and did not say so.
+15. The twelfth review found one small one: for six of the nine modules that Section 5.2 forbids the core, nothing noticed when somebody allowed them in the layer test. A test names all nine now.
 
 ## Not proven
 
