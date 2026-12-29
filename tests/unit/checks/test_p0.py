@@ -291,10 +291,11 @@ def test_the_lines_that_only_inform(laptop, tmp_path, monkeypatch):
     laptop["npm --version"] = "11.21.3"
     assert p0.node() == (None, "26.15.1, npm 11.21.3, needed in Phase 12")
     monkeypatch.setenv("HOME", str(tmp_path))
-    for folder in ("skills", "plugins/synced/x/skills"):
-        for name in p0.SKILLS[:-1]:
-            (tmp_path / ".claude" / folder / name).mkdir(parents=True)
-            (tmp_path / ".claude" / folder / name / "SKILL.md").touch()
+    folders = ("skills", "plugins/synced/x/skills")
+    for number, name in enumerate(p0.SKILLS[:-1]):  # each of them is only in one of the two
+        file = tmp_path / ".claude" / folders[number % 2] / name / "SKILL.md"
+        file.parent.mkdir(parents=True)
+        file.touch()
     known = "of the skills of Section 0.2 found, missing:"
     assert p0.skills() == (None, f"{len(p0.SKILLS) - 1} {known} {p0.SKILLS[-1]}")
     deleted = tmp_path / ".claude/skills/.trash/1-x" / p0.SKILLS[-1]

@@ -122,7 +122,8 @@ D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape 
 12. The ninth review found one: `pyproject.toml` did not say that it comes from Agent-Border-Router. I compared all files with that repo line by line now.
 13. The tenth review found three. `skills` counted skills that were deleted and still lay in a hidden folder. With `CDPATH` set, the download script could work in another folder. And no test noticed when a check counted a test of the same name in another file.
 14. The eleventh review found three. A Docker network without a subnet stopped the line `subnet` with an error, `fetch-tools.sh` ignored a second argument without a word, and the README said that `LICENSE` and `.gitignore` name their source, which they do not.
-15. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+15. The twelfth review found two small ones. No test noticed when `skills` looked in only one of its two folders, and the list Open still named a network interface that a restart had removed.
+16. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 
