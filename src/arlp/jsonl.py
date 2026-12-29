@@ -29,7 +29,10 @@ def write(file: Path, entries: Iterable[object], *, fsync: bool = False) -> None
 
 def read(file: Path) -> Iterator[Any]:
     """Every line that is whole."""
-    if file.exists():
-        for line in file.read_bytes().splitlines():
-            with suppress(ValueError, RecursionError):
-                yield json.loads(line)
+    try:
+        lines = file.read_bytes().splitlines()
+    except FileNotFoundError:  # nothing was written yet. Any other error must not look like that
+        return
+    for line in lines:
+        with suppress(ValueError, RecursionError):
+            yield json.loads(line)

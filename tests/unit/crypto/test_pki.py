@@ -4,8 +4,11 @@ Copied from Agent-Border-Router tests/unit/test_pki.py, commit 1e014c5. Changed:
 Section 3.3, and the context for clients without a certificate.
 """
 
+import os
 import ssl
 import stat
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -187,6 +190,53 @@ def test_only_one_dns_name_in_lower_case_identifies_somebody(tmp_path, names, fo
     one, two = handshake(*contexts(tmp_path, "odd", GW2))
     assert peer_name(one) == GW2
     assert peer_name(two) == found
+
+
+def test_a_client_does_not_take_the_common_name_of_a_server_for_its_name(tmp_path):
+    ca = create_ca(tmp_path / "ca")
+    custom_leaf(ca, tmp_path / "nameless", [])  # its common name says gw1
+    issue_leaf(ca, GW2, tmp_path / GW2)
+    with pytest.raises(ssl.SSLCertVerificationError, match="Hostname mismatch"):
+        handshake(*contexts(tmp_path, GW2, "nameless"), hostname=GW1)
+
+
+@pytest.mark.parametrize("names", [[GW1, GW2], ["*.corp.example"]])
+def test_a_server_with_odd_names_is_known_as_nobody(tmp_path, names):
+    """TLS alone lets these through, so whoever dials has to ask for peer_name too."""
+    ca = create_ca(tmp_path / "ca")
+    custom_leaf(ca, tmp_path / "odd", names)
+    issue_leaf(ca, GW2, tmp_path / GW2)
+    one, _ = handshake(*contexts(tmp_path, GW2, "odd"), hostname=GW1)
+    assert peer_name(one) is None
+
+
+def test_a_key_with_a_password_is_an_error_and_not_a_question(lab, tmp_path):
+    certificate, key, ca = files(lab / GW1)
+    private = serialization.load_pem_private_key(key.read_bytes(), None)
+    locked = private.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.BestAvailableEncryption(b"secret"),
+    )
+    write_private(tmp_path / "key.pem", locked)
+    script = (
+        "import sys; from pathlib import Path; from arlp.crypto.pki import client_context; "
+        "client_context(*map(Path, sys.argv[1:4]), 'arlp/1')"
+    )
+    # In a terminal of its own, because only there OpenSSL asks
+    asked, terminal = os.openpty()
+    done = subprocess.run(
+        [sys.executable, "-c", script, certificate, tmp_path / "key.pem", ca],
+        stdin=terminal,
+        stdout=terminal,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+        timeout=20,
+    )
+    os.close(terminal)
+    os.close(asked)
+    assert done.returncode == 1
+    assert b"SSLError" in done.stderr
 
 
 def test_no_certificate_for_something_that_is_not_a_name(tmp_path):

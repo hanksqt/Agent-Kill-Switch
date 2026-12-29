@@ -40,4 +40,4 @@ def key_new(file: Annotated[Path, typer.Argument(help="Where to write the privat
     private = keys.new_key()
     with _one_line_errors():
         keys.save_private(file, private)
-    typer.echo(keys.public_hex(private))
+        typer.echo(keys.public_hex(private))

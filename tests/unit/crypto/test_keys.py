@@ -2,6 +2,7 @@
 
 import base64
 import os
+import resource
 import stat
 
 import pytest
@@ -47,6 +48,17 @@ def test_private_files_are_never_readable_by_others_whatever_the_umask_is(tmp_pa
     finally:
         os.umask(old)
     assert stat.S_IMODE((tmp_path / "signing.key").stat().st_mode) == 0o600
+
+
+def test_a_full_disk_leaves_no_half_key_behind(tmp_path):
+    before = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (10, before[1]))
+    try:
+        with pytest.raises(OSError, match="File too large"):
+            save_private(tmp_path / "signing.key", new_key())
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, before)
+    save_private(tmp_path / "signing.key", new_key())  # the next try is not in its own way
 
 
 def test_an_existing_private_file_is_never_overwritten(tmp_path):

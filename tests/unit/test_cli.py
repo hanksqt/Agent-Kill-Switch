@@ -2,6 +2,7 @@
 
 import base64
 import os
+import resource
 import subprocess
 import sys
 
@@ -35,6 +36,22 @@ def test_key_new_never_overwrites_a_key(arlp, tmp_path):
     assert done.stderr.startswith("error: ") and "File exists" in done.stderr
     assert len(done.output.splitlines()) == 1
     assert (tmp_path / "signing.key").read_bytes() == before
+
+
+def test_a_public_key_that_does_not_fit_on_the_disk_is_an_error(tmp_path):
+    with (tmp_path / "public").open("w") as public:
+        done = subprocess.run(
+            [sys.executable, "-m", "arlp", "key", "new", tmp_path / "signing.key"],
+            stdout=public,
+            stderr=subprocess.PIPE,
+            text=True,
+            # room for the 45 octets of the private key, but not for the 65 of the public one
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (50, 50)),
+        )
+    assert done.returncode != 0
+    # Python itself adds two lines, because it tries once more at the exit
+    assert done.stderr.startswith("error: [Errno 27] File too large\n")
+    assert "Traceback" not in done.stderr
 
 
 def test_what_an_operator_gets_wrong_is_one_line_and_no_traceback(arlp, tmp_path):

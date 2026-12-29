@@ -85,8 +85,11 @@ def server_context(
 
 
 def client_context(certificate: Path, key: Path, ca: Path, alpn: str) -> ssl.SSLContext:
-    """For outgoing connections. Checks the server's name and shows our own certificate."""
-    return _finish(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT), certificate, key, ca, alpn)
+    """For outgoing connections. Checks the server's name and shows our own certificate. TLS is
+    content with a name among several or with a wildcard, so also compare peer_name."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.hostname_checks_common_name = False
+    return _finish(context, certificate, key, ca, alpn)
 
 
 def log_keys(context: ssl.SSLContext, file: Path) -> None:
@@ -117,7 +120,7 @@ def _finish(
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.set_alpn_protocols([alpn])
     context.load_verify_locations(ca)
-    context.load_cert_chain(certificate, key)
+    context.load_cert_chain(certificate, key, password=b"")  # or OpenSSL would ask for one
     return context
 
 

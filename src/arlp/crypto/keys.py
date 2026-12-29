@@ -37,8 +37,13 @@ def load_public(text: str) -> Ed25519PublicKey:
 def write_private(path: Path, data: bytes) -> None:
     """Create a file that only its owner can read. Never overwrites one that exists."""
     # The mode is set at creation: a chmod afterwards would leave a moment to read the file.
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
-        file.write(data)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(data)
+    except OSError:
+        path.unlink()  # half a key is of no use, and the next try would find the file in its way
+        raise
 
 
 def save_private(path: Path, key: Ed25519PrivateKey) -> None:
