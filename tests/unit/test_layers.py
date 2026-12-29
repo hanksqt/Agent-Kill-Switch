@@ -41,6 +41,7 @@ CORE = {
 FOR_THE_CORE = {"arlp.core", "arlp.names", "arlp.wire", "arlp.crypto.sign"}
 # These two load arlp.lab.switches by name. Anywhere else a name in a text could be any module
 BY_NAME = {"arlp.gateway.run", "arlp.issuer.run"}
+LOADERS = {"importlib", "pkgutil", "runpy", "__import__"}
 
 
 def layer(name):
@@ -67,6 +68,8 @@ def imports(module, tree):
             package = ".".join(filter(None, [base, node.module]))
             for alias in node.names:
                 yield f"{package}.{alias.name}", node not in later
+        elif "__import__" in (getattr(node, "id", ""), getattr(node, "attr", "")):
+            yield "__import__", node not in later
 
 
 def inside(name, modules):
@@ -85,7 +88,7 @@ def forbidden(module, source):
             lazy = module == "arlp.cli" and layer(name) == 7 and not at_the_top
             allowed = layer(name) <= own or lazy
             allowed &= not core or inside(name, FOR_THE_CORE)
-        elif top == "importlib":
+        elif top in LOADERS:
             allowed = module in BY_NAME or own >= 7
         elif top in sys.stdlib_module_names:
             allowed = not core or top in CORE
@@ -184,6 +187,13 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
         ("arlp.gateway.run", "import importlib\n", []),
         ("arlp.gateway.app", "import importlib\n", ["importlib"]),
         ("arlp.config", "from importlib import import_module\n", ["importlib.import_module"]),
+        ("arlp.gateway.run", "import runpy, pkgutil\n__import__('arlp.lab.switches')\n", []),
+        ("arlp.gateway.app", "from pkgutil import resolve_name\n", ["pkgutil.resolve_name"]),
+        ("arlp.gateway.app", "import runpy\n", ["runpy"]),
+        ("arlp.gateway.app", "__import__('arlp.lab.switches')\n", ["__import__"]),
+        ("arlp.gateway.app", "import builtins\nbuiltins.__import__('x')\n", ["__import__"]),
+        ("arlp.core.node", "time = __import__('time')\n", ["__import__"]),
+        ("arlp.lab.gen", "import runpy\n__import__('arlp.lab.switches')\n", []),
         ("arlp.http.listener", "from arlp import gateway\n", ["arlp.gateway"]),
         ("arlp.utils", "import re\n", ["arlp.utils has no layer"]),
     ],

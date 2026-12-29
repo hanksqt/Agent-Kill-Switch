@@ -5,6 +5,7 @@ Section 3.3, and the context for clients without a certificate.
 """
 
 import os
+import resource
 import ssl
 import stat
 import subprocess
@@ -264,6 +265,22 @@ def test_a_new_ca_or_leaf_gets_a_new_folder_and_replaces_nothing(tmp_path):
     with pytest.raises(FileExistsError):
         issue_leaf(ca, GW2, tmp_path / "run/lab/gw1/tls")
     assert {path: path.read_bytes() for path in tmp_path.rglob("*.pem")} == before
+
+
+@pytest.mark.parametrize("size", [10, 300])  # in the key, and in the certificate behind it
+def test_a_full_disk_leaves_no_half_folder_behind(tmp_path, size):
+    ca = create_ca(tmp_path / "good")
+    before = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, before[1]))
+    try:
+        with pytest.raises(OSError, match="File too large"):
+            create_ca(tmp_path / "ca")
+        with pytest.raises(OSError, match="File too large"):
+            issue_leaf(ca, GW1, tmp_path / "gw1")
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, before)
+    assert [path.name for path in tmp_path.iterdir()] == ["good"]
+    issue_leaf(create_ca(tmp_path / "ca"), GW1, tmp_path / "gw1")  # nothing is in the way
 
 
 def test_the_key_of_the_ca_is_not_next_to_a_leaf(lab):

@@ -299,6 +299,15 @@ class IssuerConfig(NodeConfig):
     signals: tuple[Transmitter, ...] = ()
     readers: tuple[Name, ...] = ()
 
+    @field_validator("signals", mode="wrap")
+    @classmethod
+    def _each_only_once(cls, signals: Any, check: Check) -> Any:
+        """An event only says who has sent it, and that has to lead to one audience and one key."""
+        listed = signals if isinstance(signals, list) else []
+        names = [one.get("issuer") for one in listed if isinstance(one, dict)]
+        twice = [name for name in names if isinstance(name, str) and names.count(name) > 1]
+        return _checked(signals, check, f"{twice[0]} is there twice" if twice else None)
+
     @field_validator("issuers", mode="wrap")
     @classmethod
     def _with_itself(cls, issuers: Any, check: Check, info: ValidationInfo) -> Any:

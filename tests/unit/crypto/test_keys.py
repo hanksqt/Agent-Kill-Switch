@@ -10,6 +10,7 @@ import resource
 import stat
 
 import pytest
+from support.cases import WEAK_KEYS
 
 from arlp.crypto.keys import (
     load_private,
@@ -112,3 +113,10 @@ def test_everything_else_is_not_a_public_key(text):
     with pytest.raises(ValueError, match="not a public key") as error:
         load_public(text)
     assert not text or text not in str(error.value)  # it could be a private key
+
+
+@pytest.mark.parametrize("key", WEAK_KEYS)
+def test_a_key_that_anybody_can_sign_for_is_not_a_public_key(key):
+    with pytest.raises(ValueError, match="not a public key") as error:
+        load_public(key.hex())
+    assert key.hex() not in str(error.value)

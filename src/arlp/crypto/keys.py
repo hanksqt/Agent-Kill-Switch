@@ -1,7 +1,7 @@
 """Ed25519 keys and the files they are in.
 
 Copied from Agent-Border-Router src/abr/crypto/keys.py, commit 1e014c5. Changed: without key IDs
-and the key store, and public keys are hex.
+and the key store, public keys are hex, and those that anybody can sign for are refused.
 """
 
 from __future__ import annotations
@@ -12,6 +12,11 @@ import re
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+# The points of small order, by their y. The third one satisfies d*y^4 + 2*y^2 = 1 on the curve
+_P = 2**255 - 19
+_Y = 2707385501144840649318225287225658788936804267575313519463743609750303402022
+_WEAK = {0, 1, _Y, _P - _Y, _P - 1}
 
 
 def new_key() -> Ed25519PrivateKey:
@@ -31,7 +36,15 @@ def load_public(text: str) -> Ed25519PublicKey:
     if not re.fullmatch("[0-9a-f]{64}", text):
         # Without the text, because somebody may have taken the private key by mistake
         raise ValueError("not a public key (64 hex digits in lower case)")
+    if is_weak(bytes.fromhex(text)):
+        raise ValueError("not a public key: anybody could make signatures for this one")
     return Ed25519PublicKey.from_public_bytes(bytes.fromhex(text))
+
+
+def is_weak(public: bytes) -> bool:
+    """Whether signatures for this key can be made without a private key. No real key is like
+    that, but 32 zero octets are, and somebody could leave them where a key belongs."""
+    return int.from_bytes(public, "little") % 2**255 % _P in _WEAK
 
 
 def write_private(path: Path, data: bytes) -> None:

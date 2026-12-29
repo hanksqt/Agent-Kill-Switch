@@ -646,6 +646,7 @@ The sender closes the connection after an ERROR.
 4. A signature MUST be checked over the octets as received. A receiver MUST NOT encode the fields again for that.
 5. A node passes a record on with exactly the octets it received.
 6. The key that signs records is not the key of the TLS certificate. Certificates are renewed often. An issuer's key is the root of all trust here and changes only together with the configuration.
+7. A public key whose point has a small order MUST NOT make any signature right, and a configuration with one is refused. For such a key anybody can make signatures without a private key [tested: 63 to 100 percent of all messages]. 32 zero octets are one, and somebody could leave them where a key belongs.
 
 ### 3.13 Session state machine
 
@@ -913,7 +914,7 @@ An access token is a JWT with `typ` `at+jwt` (RFC 9068), signed by the token ser
 An issuer accepts security event tokens at `POST /ssf/events` (RFC 8935).
 
 1. `Content-Type` is `application/secevent+jwt`, the header `typ` is `secevent+jwt`, the signature is EdDSA or RS256, and `iss`, `iat`, `jti` and `aud` are there. The keys come from the configuration, or from the `jwks_uri` in the transmitter's metadata.
-2. `aud` MUST be the one that belongs to this transmitter. It is always in the configuration. A transmitter like Keycloak picks it when the stream is created, and whoever creates the stream writes it there (Section 7.5).
+2. `aud` MUST be the one that belongs to this transmitter. It is always in the configuration. A transmitter like Keycloak picks it when the stream is created, and whoever creates the stream writes it there (Section 7.5). A configuration that has the same transmitter twice is refused, because `iss` would lead to two audiences and two keys.
 3. Errors are HTTP 400 with `{"err", "description"}` and one of the codes of RFC 8935: `invalid_request`, `invalid_key`, `invalid_issuer`, `invalid_audience`. Success is HTTP 202 without a body. The entry is on disk before that.
 4. An event with a `jti` that was already handled gets 202 and does nothing else.
 5. Which events stop an agent:
@@ -1808,7 +1809,7 @@ Agent-Kill-Switch/
     local/                   needs child processes on loopback
     lab/                     needs containers
     golden/                  vectors.json  arlp-clear.pcap  arlp-tls.pcapng  README.md
-    support/                 helpers that several tests import: world.py  fakes.py  vectors.py
+    support/                 helpers that several tests import: cases.py  vectors.py  world.py  fakes.py
 
   lab/                       data only, no code
     arlp.clab.yml            Section 4.6
@@ -1934,7 +1935,7 @@ The folders in a container are the usual ones of a Linux service (`/etc`, `/var/
 | 7 | `arlp.lab` | mcp and its HTTP client httpx2, a2a-sdk, anthropic | |
 | 8 | `arlp.checks` | | |
 
-**What the product knows about the lab** is three hooks and nothing else: the clock is an object that is handed in, the session manager takes an optional `link` with `open(name) -> bool` and `delay(name) -> ms`, and the data plane calls a `decide` function that is normally the core's. `arlp.gateway.run` and `arlp.issuer.run` may load `arlp.lab.switches` to fill them, by name with `importlib`, and only when `ARLP_LAB=1` is set and the file has a `lab` section. No other module below layer 7 imports `importlib`.
+**What the product knows about the lab** is three hooks and nothing else: the clock is an object that is handed in, the session manager takes an optional `link` with `open(name) -> bool` and `delay(name) -> ms`, and the data plane calls a `decide` function that is normally the core's. `arlp.gateway.run` and `arlp.issuer.run` may load `arlp.lab.switches` to fill them, by name with `importlib`, and only when `ARLP_LAB=1` is set and the file has a `lab` section. No other module below layer 7 imports `importlib`, `pkgutil` or `runpy`, or calls `__import__`.
 
 These names and signatures are decided, so phases fit together. Bodies are up to the builder. All records and messages are frozen dataclasses. A module that grows past 400 lines is a sign to split it.
 
@@ -2211,7 +2212,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
 
 1. **Goal:** a locked, linted, typed project whose structure is guarded by tests, with CI, and the parts that decide who is who.
 2. **Depends on:** Phase 0. **Read first:** Sections 3.2, 3.3, 4.9, 5.1, 5.2, 5.6, 7.8.
-3. **Files:** `src/arlp/{names,clock,events,jsonl,config,cli,__main__}.py`, `src/arlp/py.typed`, `src/arlp/crypto/{__init__,keys,pki}.py`, `src/arlp/checks/p1.py`, `tests/unit/{test_names,test_clock,test_events,test_jsonl,test_config,test_cli,test_layers,test_structure,test_hygiene,test_version}.py`, `tests/unit/crypto/{test_keys,test_pki}.py`, `tests/unit/checks/test_p1.py`, `docs/{README,decisions}.md`, `SECURITY.md`, `README.md` (title and one line), `.github/workflows/ci.yml`.
+3. **Files:** `src/arlp/{names,clock,events,jsonl,config,cli,__main__}.py`, `src/arlp/py.typed`, `src/arlp/crypto/{__init__,keys,pki}.py`, `src/arlp/checks/p1.py`, `tests/unit/{test_names,test_clock,test_events,test_jsonl,test_config,test_cli,test_layers,test_structure,test_hygiene,test_version}.py`, `tests/unit/crypto/{test_keys,test_pki}.py`, `tests/unit/checks/test_p1.py`, `tests/support/cases.py`, `docs/{README,decisions}.md`, `SECURITY.md`, `README.md` (title and one line), `.github/workflows/ci.yml`.
 4. **Steps:**
    1. Go through Sections 5.1 and 5.2 with `code-architecture`. Record changes in `docs/decisions.md`, which starts as a copy of Section 2.12.
    2. `test_layers`: parse every file below `src/arlp` with `ast`, take all imports, also those inside functions, and compare them with the table in 5.2. The test also runs on three small files with a forbidden import each and must catch them.
@@ -2220,7 +2221,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
    5. `names`, `clock`, `events`, `jsonl`. `Clock.steady` reads `CLOCK_BOOTTIME`. `Clock.jumped` compares the difference of both clocks with the one at the start.
    6. `crypto.keys` and `crypto.pki` from Agent-Border-Router. New: a server context that asks for a client certificate without requiring it.
    7. `config` with strict models, unknown keys and keys that are there twice refused, all problems in one error.
-   8. `test_hygiene`: no tracked `CLAUDE.md`, nothing tracked under `.secrets/`, `run/`, `runs/`, `vendor/`, no `*.key` or `*.pem`, no PEM private key header in any tracked file, and no file that is only 32 octets in base64, which is how `arlp key new` writes a key. Build the search strings at runtime so the test does not find itself.
+   8. `test_hygiene`: no tracked `CLAUDE.md`, nothing tracked under `.secrets/`, `run/`, `runs/`, `vendor/`, no `*.key` or `*.pem` in upper or lower case, no PEM private key header in any tracked file, and no file that is only 32 octets in base64, which is how `arlp key new` writes a key. It reads what git holds, because a staged file can be gone from the disk and still be in the next commit. Build the search strings at runtime so the test does not find itself.
 5. **Watch out for:**
    1. Python 3.14 refuses certificates that OpenSSL alone would accept. Create all extensions of Section 4.9 from the start [tested].
    2. `ssl.create_default_context` reads the environment variable `SSLKEYLOGFILE`. Use a plain `SSLContext` and set the strict flag yourself, on both sides (D35 there).

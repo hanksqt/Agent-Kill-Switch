@@ -6,7 +6,10 @@ can ask for a client certificate without requiring one.
 
 from __future__ import annotations
 
+import shutil
 import ssl
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -44,9 +47,9 @@ def create_ca(folder: Path) -> Authority:
         .add_extension(_usage(sign_certificates=True), critical=True)
         .sign(key, hashes.SHA256())
     )
-    folder.mkdir(parents=True)
-    _write_key(folder / "key.pem", key)
-    (folder / "ca.pem").write_bytes(certificate.public_bytes(Encoding.PEM))
+    with _new_folder(folder):
+        _write_key(folder / "key.pem", key)
+        (folder / "ca.pem").write_bytes(certificate.public_bytes(Encoding.PEM))
     return Authority(key, certificate)
 
 
@@ -68,10 +71,10 @@ def issue_leaf(ca: Authority, name: str, folder: Path) -> None:
         .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
         .sign(ca.key, hashes.SHA256())
     )
-    folder.mkdir(parents=True)
-    _write_key(folder / "key.pem", key)
-    (folder / "cert.pem").write_bytes(certificate.public_bytes(Encoding.PEM))
-    (folder / "ca.pem").write_bytes(ca.certificate.public_bytes(Encoding.PEM))
+    with _new_folder(folder):
+        _write_key(folder / "key.pem", key)
+        (folder / "cert.pem").write_bytes(certificate.public_bytes(Encoding.PEM))
+        (folder / "ca.pem").write_bytes(ca.certificate.public_bytes(Encoding.PEM))
 
 
 def server_context(
@@ -160,6 +163,18 @@ def _usage(*, sign_certificates: bool) -> x509.KeyUsage:
         encipher_only=False,
         decipher_only=False,
     )
+
+
+@contextmanager
+def _new_folder(folder: Path) -> Iterator[None]:
+    """Never one that exists. If not all files fit on the disk, it goes away again, or the next try
+    would find it in its way."""
+    folder.mkdir(parents=True)
+    try:
+        yield
+    except OSError:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
 
 
 def _write_key(path: Path, key: ec.EllipticCurvePrivateKey) -> None:

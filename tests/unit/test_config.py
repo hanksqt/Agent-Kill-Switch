@@ -340,6 +340,22 @@ def test_a_transmitter_needs_one_way_to_its_keys_and_known_subjects(read, change
         read({"signals": [broken]}, ISSUER)
 
 
+def test_a_transmitter_is_there_only_once(read):
+    """An event only says who has sent it, so nobody could tell which audience and key count."""
+    other = SOAR | {"issuer": "https://other.corp.example"}
+    assert len(read({"signals": [SOAR, other]}, ISSUER).signals) == 2
+    with pytest.raises(ValueError) as error:
+        read({"signals": [SOAR, other, SOAR | {"audience": "x", "kee": 1}]}, ISSUER)
+    assert problems(error) == [
+        f"signals: {SOAR['issuer']} is there twice",
+        "signals.2.kee: Extra inputs are not permitted",
+    ]
+    nobody = {key: value for key, value in SOAR.items() if key != "issuer"}
+    with pytest.raises(ValueError) as error:
+        read({"signals": [nobody, nobody]}, ISSUER)
+    assert problems(error) == [f"signals.{n}.issuer: Field required" for n in (0, 1)]
+
+
 def test_a_wrong_metadata_url_is_told_both_forms(read):
     keycloak = SOAR | {"metadata": "http://localhost:8180/realms/corp"}
     del keycloak["key"]

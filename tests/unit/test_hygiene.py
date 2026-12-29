@@ -29,14 +29,29 @@ SECRETS = re.compile(
 )
 
 
-def tracked():
-    done = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True)
-    return [PurePath(name) for name in done.stdout.decode().split("\0") if name]
+def git(*argv, root=ROOT):
+    return subprocess.run(["git", *argv], cwd=root, capture_output=True, check=True).stdout
+
+
+def tracked(root=ROOT):
+    return [
+        PurePath(name) for name in git("ls-files", "-z", root=root).decode().split("\0") if name
+    ]
+
+
+def content(path, root=ROOT):
+    """What the next commit would have. The file itself may say something else by now."""
+    return git("cat-file", "blob", f":{path}", root=root)
+
+
+def files_with_secrets(root):
+    return [str(path) for path in tracked(root) if SECRETS.search(content(path, root))]
 
 
 def is_private(path):
+    path = PurePath(str(path).lower())
     return (
-        path.name in {"CLAUDE.md", ".env"}
+        path.name in {"claude.md", ".env"}
         or path.name.startswith(".env.")
         or path.parts[0] in FOLDERS
         or path.suffix in {".key", ".pem"}
@@ -46,6 +61,7 @@ def is_private(path):
 @pytest.mark.parametrize(
     "name",
     ["CLAUDE.md", "docs/CLAUDE.md", ".env", "lab/.env.local", "a.pem", "b/c.key"]
+    + ["docs/KEY.PEM", "b/c.Key", "claude.md", ".ENV", "lab/.Env.local", "Build/x"]
     + [".claude/x", ".secrets/x", "build/x", "run/lab/x", "runs/x", "vendor/x"],
 )
 def test_private_names_are_recognized(name):
@@ -78,13 +94,20 @@ def test_secrets_are_recognized(tmp_path):
     assert not SECRETS.search(b"sha256: " + b"A" * 43 + b"=")
 
 
+def test_a_key_that_is_only_staged_is_seen(tmp_path):
+    """The next commit has it, also when the file itself is gone or harmless again."""
+    git = ["git", "-C", tmp_path]
+    subprocess.run([*git, "init", "-q"], check=True)
+    save_private(tmp_path / "signing", new_key())
+    save_private(tmp_path / "with space", new_key())
+    subprocess.run([*git, "add", "."], check=True)
+    (tmp_path / "signing").unlink()
+    (tmp_path / "with space").write_text("harmless")
+    assert files_with_secrets(tmp_path) == ["signing", "with space"]
+
+
 def test_no_tracked_file_contains_a_private_key_or_an_api_key():
-    found = [
-        str(path)
-        for path in tracked()
-        if (ROOT / path).is_file() and SECRETS.search((ROOT / path).read_bytes())
-    ]
-    assert found == []
+    assert files_with_secrets(ROOT) == []
 
 
 ADDRESS = re.compile(r"(?<![\w.-])\d{1,3}(?:\.\d{1,3}){3}(?![\w-]|\.\d)")
@@ -107,8 +130,7 @@ def test_no_tracked_file_names_a_real_address():
     found = {
         (str(path), address)
         for path in tracked()
-        if (ROOT / path).is_file()
-        for address in ADDRESS.findall((ROOT / path).read_text(errors="ignore"))
+        for address in ADDRESS.findall(content(path).decode(errors="ignore"))
         if is_real(address)
     }
     assert found == set()

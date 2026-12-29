@@ -23,7 +23,8 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `tests/unit/test_layers.py` | Who may import whom. Reads the source with `ast`, also the imports inside functions, and must find three planted ones |
 | `tests/unit/test_structure.py` | Every module has its test file at the same place, and every folder is in the tree of Section 5.1 |
 | `tests/unit/test_hygiene.py` | No `CLAUDE.md`, key, certificate, API key or real IP address in a tracked file |
-| `tests/unit/test_version.py` | The version in the source is the one in `pyproject.toml` |
+| `tests/unit/test_version.py` | The versions, the settings and the CI jobs are the ones in Sections 5.3, 5.4 and 7.8 |
+| `tests/support/cases.py` | Public keys that anybody can sign for. Phase 2 adds more cases |
 | `tests/unit/checks/test_p1.py` | The lines of `make check-p1` that no other test stands behind can fail |
 | The other files in `tests/unit/` | One for each module, at the same place and with the same name |
 | `.github/workflows/ci.yml` | The jobs `unit` (lint, types, tests) and `product` (installed without the lab packages) |
@@ -53,7 +54,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 573 passed
+PASS project.tests: 617 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
@@ -66,9 +67,11 @@ PASS ci: last run on main succeeded
 check-p1: PASS (11/11)
 ```
 
+`make check-all` ends with `check-all: PASS (p0 to p1)`.
+
 ## Decisions
 
-D37 to D41, D43 to D47 and D58 to D60 in [decisions.md](../decisions.md). Four of them are stricter than the plan was. A name whose last part has no letter is refused, because it could be an IP address. A certificate for `*.corp.example` identifies nobody. The core may import a short list of modules and nothing else, and the audience of a transmitter always has to be in the configuration.
+D37 to D41, D43 to D47, D52, D58 to D60, D62 and D63 in [decisions.md](../decisions.md). Four of them are stricter than the plan was. A name whose last part has no letter is refused, because it could be an IP address. A certificate for `*.corp.example` identifies nobody. The core may import a short list of modules and nothing else, and the audience of a transmitter always has to be in the configuration.
 
 What comes later on purpose: the job `product` in `ci.yml` will also import `arlp.guard` when Phase 6 has built it, and `arlp.config` gets a function for JSON in Phase 5, when the admin API needs it.
 
@@ -99,6 +102,13 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - A URL in a configuration could have letters like `<` and `{`, which have to be escaped first. Only the ones that RFC 3986 allows in a path are left.
    - The event log called an event lost when the disk was full, although Python often writes it later.
    - Two rules of the tests for layers and private files could be removed without any test noticing.
+
+8. The fifth review found five:
+   - With 64 zeros where the public key of an issuer belongs, a configuration loaded, and anybody could have signed for that issuer without a private key. There are a few more keys like that. All of them are refused now.
+   - `pkgutil`, `runpy` and `__import__` load a module by name just like `importlib`, and the test of the layers did not know them.
+   - A full disk left half a folder with a certificate behind, and the next try failed because the folder was already there.
+   - The test for private files read the files on the disk. A key that was staged and then deleted would have reached GitHub before CI noticed. It reads what git holds now, and `KEY.PEM` counts like `key.pem`.
+   - A configuration could name the same transmitter twice, with two audiences and two keys.
 
 ## Not proven
 
