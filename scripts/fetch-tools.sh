@@ -7,6 +7,7 @@ set -euo pipefail
 # git sets these for its hooks. With them, the repo below would be the one that has started us
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars 2>/dev/null)
+unset CDPATH  # or cd looks for scripts/ in other folders first
 cd "$(dirname "$0")/.."
 mkdir -p vendor
 

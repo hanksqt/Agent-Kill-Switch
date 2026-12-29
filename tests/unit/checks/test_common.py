@@ -194,10 +194,13 @@ def test_local_tests_run_once_and_each_check_looks_at_its_own(project):
         "def test_a_stop_and_more():\n    pass\n"
     )
     (project / "local/test_other.py").write_text("def test_x():\n    assert not 'broken'\n")
+    (project / "local/test_same.py").write_text("def test_a_stop():\n    print('after 9 s')\n")
     (project / "local/test_not_asked_for.py").write_text(f"{count}def test_y():\n    note()\n")
-    shown = common.local_tests("test_stop", "test_other")
+    shown = common.local_tests("test_same", "test_stop", "test_other")
     assert shown("test_stop", "test_a_stop", "took {} s", runs=2)() == (True, "took 1.5 s")
     assert shown("test_stop", "test_a_stop", "took {} s")() == (False, "took 1.5 s")  # not one
+    both = shown("test_stop", "test_a_stop", "took {} s", runs=2, also=["test_same"])
+    assert both() == (True, "took 1.5 s")  # the other file has a test with the same name
     assert shown("test_stop", "test_gone", "gone")() == (False, "gone")
     with pytest.raises(AssertionError, match="broken"):
         shown("test_stop", "test_a_stop", "", runs=2, also=["test_other"])()

@@ -97,6 +97,17 @@ def test_every_pin_is_the_one_of_the_spec():
         assert re.search(rf"(?<!\w){re.escape(value)}(?!\w)", pinned), name
 
 
+def test_it_stays_in_its_own_repo(repo, monkeypatch):
+    """make calls it by a relative path, and cd looks for such a path in CDPATH first."""
+    (repo / "other/scripts").mkdir(parents=True)
+    monkeypatch.setenv("CDPATH", str(repo / "other"))
+    monkeypatch.chdir(repo)
+    done = subprocess.run(["bash", "scripts/fetch-tools.sh", "tla"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert vendor(repo) == ["tla2tools.jar"]
+    assert not (repo / "other/vendor").exists()
+
+
 def test_a_second_run_downloads_nothing(repo):
     done = fetch(repo)
     assert done.returncode == 0, done.stderr

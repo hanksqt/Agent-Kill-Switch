@@ -270,6 +270,7 @@ def skills() -> tuple[None, str]:
         path.parent.name
         for folder in (home / "skills", home / "plugins/synced")
         for path in folder.rglob("SKILL.md")
+        if not any(part.startswith(".") for part in path.relative_to(folder).parts)  # deleted ones
     }
     missing = [name for name in SKILLS if name not in found]
     return None, (

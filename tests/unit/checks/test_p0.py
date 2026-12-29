@@ -296,6 +296,10 @@ def test_the_lines_that_only_inform(laptop, tmp_path, monkeypatch):
             (tmp_path / ".claude" / folder / name / "SKILL.md").touch()
     known = "of the skills of Section 0.2 found, missing:"
     assert p0.skills() == (None, f"{len(p0.SKILLS) - 1} {known} {p0.SKILLS[-1]}")
+    deleted = tmp_path / ".claude/skills/.trash/1-x" / p0.SKILLS[-1]
+    deleted.mkdir(parents=True)
+    (deleted / "SKILL.md").touch()
+    assert p0.skills() == (None, f"{len(p0.SKILLS) - 1} {known} {p0.SKILLS[-1]}")
     (tmp_path / ".claude/skills" / p0.SKILLS[-1]).mkdir()
     (tmp_path / ".claude/skills" / p0.SKILLS[-1] / "SKILL.md").touch()
     assert p0.skills() == (None, f"{len(p0.SKILLS)} {known} none")
