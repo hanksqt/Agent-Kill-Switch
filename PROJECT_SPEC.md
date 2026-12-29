@@ -2090,8 +2090,8 @@ The version is a constant in `arlp/__init__.py`, and a test compares it with `py
 | `interop-keycloak` | Starts Keycloak, ends an agent's sessions there, checks the stop |
 | `report` | `REPORT.md`, chart and the results in the README |
 | `draft` | Builds the Internet-Draft into `build/draft/` |
-| `check-p%` | `uv run python -m arlp.checks p$*` |
-| `check-all` | The check of the newest phase, which runs all earlier ones too |
+| `check-p%` | `uv run --frozen python -m arlp.checks p$*`. Every target runs Python with `--frozen`, because plain `uv run` writes a new `uv.lock` before a check can notice that the old one does not fit |
+| `check-all` | The checks of all phases that exist, each in a process of its own. From Phase 13 on it runs only `check-p13`, because the line `all` there runs the earlier ones |
 | `clean` | Removes `build/`, `run/local/` and TLC's files. Never touches `.secrets/`, `runs/` or `results/` |
 
 ### 5.6 What to copy from Agent-Border-Router
@@ -2100,8 +2100,8 @@ Copy the file from commit `1e014c5` of `~/code/Agent-Border-Router`, put one lin
 
 | From `src/abr/` | To `src/arlp/` | What changes |
 |---|---|---|
-| `checks/report.py`, `checks/__main__.py` | the same | Only the package name |
-| `checks/common.py` | the same | Name of the dissector file and of its malformed field |
+| `checks/report.py`, `checks/__main__.py` | the same | The package name, and `all` starts every phase itself |
+| `checks/common.py` | the same | Name of the dissector file and of its malformed field. Tests are named by their path below `tests/` |
 | `events.py`, `jsonl.py` | the same | `domain` becomes `node`, `ev` becomes `event`. `jsonl.write` gets a switch for `fsync` |
 | `pki.py` | `crypto/pki.py` | The name rule of 3.3, a context that asks for a client certificate but does not require it (for the issuers' HTTPS) |
 | `crypto/keys.py` | the same | Without key IDs and `KeyStore` |
@@ -2158,7 +2158,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
 
 1. **Goal:** know that the laptop is ready, have the repo with its rules in place, and have the outside tools for the next phases with checked checksums.
 2. **Depends on:** nothing. **Read first:** Sections 9.1, 9.2, 5.1, 5.3 to 5.6.
-3. **Files:** `.gitignore`, `CLAUDE.md` (ignored), `LICENSE`, `PROJECT_SPEC.md`, `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`, `scripts/fetch-tools.sh`, `src/arlp/__init__.py`, `src/arlp/checks/{__init__,__main__,report,common,p0}.py`, `tests/conftest.py`, `tests/unit/checks/test_report.py`.
+3. **Files:** `.gitignore`, `CLAUDE.md` (ignored), `LICENSE`, `PROJECT_SPEC.md`, `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`, `scripts/fetch-tools.sh`, `src/arlp/__init__.py`, `src/arlp/checks/{__init__,__main__,report,common,p0}.py`, `tests/conftest.py`, `tests/unit/checks/{test_report,test_common,test_p0}.py`.
 4. **Steps:**
    1. The public repo exists on GitHub and had no commits on December 28, 2026. The folder is a git repo on branch `main` with that address as `origin`, and this file lies in it. Check that first: `git remote get-url origin` names `hanksqt/Agent-Kill-Switch`, `git branch --show-current` prints `main`, and `git ls-remote --heads origin` prints nothing. If something is missing:
       ```
@@ -2203,7 +2203,7 @@ Together about 14 part time days. These are estimates, not promises. If time run
    INFO skills: <n> of the skills of Section 0.2 found, missing: <none>
    check-p0: PASS (18/18)
    ```
-   The skills line looks for `SKILL.md` files under `~/.claude/skills` and `~/.claude/plugins/synced`.
+   The skills line looks for `SKILL.md` files under `~/.claude/skills` and `~/.claude/plugins/synced`. On the branch of a later phase the line `git.remote` ends with `branch feat/phase-N, grown from main`.
 
 ### Phase 1: Project, layers, CI, keys, certificates
 

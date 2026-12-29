@@ -43,8 +43,8 @@ Section numbers point to [PROJECT_SPEC.md](../PROJECT_SPEC.md). `[tested]` means
 |---|---|---|---|---|
 | D31 | 0 | Every phase has a document in `docs/phases/`, and its README shows how far the project is | Only the plan and the commits | A reader sees what was checked, and with which output. Section 5.1 of the spec has the folder now |
 | D32 | 0 | Every phase is built on its own branch and merged without a merge commit | Work on `main` | `main` only gets work that has passed its check, and the history stays a straight line |
-| D33 | 0 | `git.remote` asks whether the current branch has grown from `main` | Whether it is `main` | The check has to work on the branch of a phase too |
-| D34 | 0 | `make check-all` gives every phase its own process, and the last line names the phases that failed | One process for all | Checks of later phases start a lab, and it has to be gone before the next phase looks |
+| D33 | 0 | `git.remote` prints the current branch and asks whether it has grown from `main` | Whether it is `main` | The check has to work on the branch of a phase too |
+| D34 | 0 | `make check-all` gives every phase its own process, and the last line names the phases that failed. From Phase 13 on it starts only `check-p13`, because the line `all` there runs the earlier ones | The check of the newest phase runs all earlier ones, as Section 5.5 had it | Only Phase 13 has such a line. Checks of later phases start a lab, and it has to be gone before the next phase looks |
 | D35 | 0 | A check names tests by their path below `tests/`, for example `unit/core/test_log` | Only the file name, as in Agent-Border-Router | The tests mirror `src/arlp` here, so two files can have the same name |
 | D36 | 0 | `asyncio_default_fixture_loop_scope = "function"` in `pyproject.toml` | Leaving it out, as Section 5.4 did | pytest-asyncio 1.5.0 warns without it, and warnings are errors here. The spec has the setting now |
 | D37 | 1 | The last part of a node's name needs a letter | Any DNS name in lower case | `10.1.1.2` fits the letters of Section 3.2 too. An address must not pass where a name is checked against a certificate. The spec says it now |
@@ -52,3 +52,4 @@ Section numbers point to [PROJECT_SPEC.md](../PROJECT_SPEC.md). `[tested]` means
 | D39 | 1 | Checks between two keys of a configuration run field by field | One check of the whole file at the end | pydantic runs that one only when everything else is right, and then not all problems would come in one message |
 | D40 | 1 | Numbers in a configuration must be numbers, and an address must be text | pydantic's usual conversions | They turn `port: true` into port 1 and `address: 10` into 0.0.0.10 |
 | D41 | 1 | `tests/unit/test_cli.py` | The list of files in Phase 1, which left it out | Step 3 of the same phase wants a test file for every module of layers 1 to 6. The spec lists it now |
+| D42 | 0 | The Makefile runs Python with `uv run --frozen` | `uv run`, as Section 5.5 had it | Without the switch uv writes a new `uv.lock` when it does not fit `pyproject.toml`. The line `python` of `check-p0` then sees a file that fits, so it could never fail |

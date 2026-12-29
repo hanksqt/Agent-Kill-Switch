@@ -1,7 +1,7 @@
 """Run a phase's checks and print one PASS, FAIL or INFO line per item.
 
 Copied from Agent-Border-Router src/abr/checks/report.py, commit 1e014c5. Changed: the package
-name.
+name, and a check that ends the program is a failure too.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def run_checks(name: str, checks: Sequence[Check]) -> int:
             result = Result(check_id, *fn())
         except LabNotReady as exc:
             result, ready = Result(check_id, False, f"lab not ready: {exc}"), False
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             result = Result(check_id, False, f"{type(exc).__name__}: {exc}")
         results.append(result)
         print(result.line(), flush=True)

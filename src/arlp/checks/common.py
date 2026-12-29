@@ -1,7 +1,8 @@
 """What more than one phase check needs: running commands, running tests, asking CI.
 
 Copied from Agent-Border-Router src/abr/checks/common.py, commit 1e014c5. Changed: the package
-name, the dissector file and its malformed field, and tests are named by their path below tests/.
+name, the dissector file and its malformed field, tests are named by their path below tests/, and
+settings of the shell or a login that is missing are no surprise any more.
 """
 
 from __future__ import annotations
@@ -43,10 +44,15 @@ _PASSED = r"^(\d+) passed(?:, \d+ deselected)? in "
 def pytest(*selection: str) -> str:
     """The output of the selected tests. Raises if one failed, was skipped or none ran."""
     done = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", *selection], capture_output=True, text=True, cwd=ROOT
+        [sys.executable, "-m", "pytest", "-q", "--color=no", *selection],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env={name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"},
     )
     if done.returncode != 0 or not find(_PASSED, done.stdout):
-        last = (done.stdout.strip() or done.stderr.strip()).splitlines()[-1]
+        said = (done.stdout.strip() or done.stderr.strip()).splitlines()
+        last = said[-1] if said else f"exit code {done.returncode} and no output"
         why = find(r"^E +(.+)", done.stdout) or last
         raise AssertionError(f"pytest {' '.join(selection)}: {why}")
     return done.stdout
@@ -150,6 +156,10 @@ def tshark(capture: Path, *argv: str) -> str:
 def ci_run(limit: float = 1500) -> dict[str, Any]:
     """The finished CI run of the commit that main has on GitHub, with its jobs."""
     head = sh("git", "ls-remote", "origin", "refs/heads/main")[:40]
+    if not head:
+        raise ConnectionError("GitHub does not say which commit main has")
+    if not sh("gh", "auth", "status"):
+        raise ConnectionError("gh has no login, run gh auth login")
     deadline = time.monotonic() + limit
     while time.monotonic() < deadline:
         runs = json.loads(

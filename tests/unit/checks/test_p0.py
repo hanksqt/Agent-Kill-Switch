@@ -1,6 +1,12 @@
-"""The decisions of the preflight check that depend on more than one command's output."""
+"""Every line of the preflight check on a good laptop, and on one where just that line is wrong.
 
+Copied from Agent-Border-Router tests/unit/test_p0.py, commit 1e014c5. Changed: addresses, and
+everything behind the TShark versions is new.
+"""
+
+import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -29,7 +35,7 @@ def test_the_lab_subnet_is_taken_only_by_foreign_networks(networks, users):
 
 
 @pytest.mark.parametrize(
-    ("text", "ok"), [("32768\t60999\n", True), ("1024 65535", False), ("61180 61200", False)]
+    ("text", "ok"), [("32768\t60999\n", True), ("32768 61180", False), ("61180 61200", False)]
 )
 def test_the_session_port_must_lie_outside_the_range_for_outgoing_ports(text, ok):
     assert p0.outside(text, 61180) is ok
@@ -48,8 +54,156 @@ def test_lua_support_is_read_from_both_styles_of_tshark_version_text(text, versi
     assert p0.lua_version(text) == version
 
 
+BRIDGES = [
+    {"Name": "bridge", "IPAM": {"Config": [{"Subnet": "172.17.0.0/16"}]}},
+    {"Name": "none", "IPAM": {"Config": None}},
+]
+ROUTES = [{"dst": "default", "dev": "eth0"}, {"dst": "172.17.0.0/16", "dev": "docker0"}]
+LAPTOP = {
+    "modinfo -n sch_netem": "/lib/modules/sch_netem.ko",
+    "docker version --format {{.Server.Version}}": "29.10.2",
+    "docker info --format {{.OperatingSystem}}": "Ubuntu 26.04 LTS",
+    'docker ps --format {{.Label "containerlab"}}': "arlp\n\narlp",
+    "docker network ls -q": "1a\n2b",
+    "docker network inspect 1a 2b": json.dumps(BRIDGES),
+    "ip -j route": json.dumps(ROUTES),
+    "containerlab version": "version: 0.83.0\n",
+    "id -nG": "me docker clab_admins",
+    "tshark --version": "TShark (Wireshark) 4.6.4.\n  +Lua 5.4.8\n",
+    "java --version": "openjdk 25 2025-09-16",
+    "kramdown-rfc --version": "kramdown-rfc 1.7.31",
+    "uv --version": "uv 0.14.0",
+    f"git -C {p0.SOURCE} cat-file -t 1e014c5": "commit",
+    "git check-ignore -v CLAUDE.md": ".gitignore:2:CLAUDE.md\tCLAUDE.md",
+    "git check-ignore .secrets/x run/x runs/x vendor/x": ".secrets/x\nrun/x\nruns/x\nvendor/x",
+    "node --version": "v26.15.1",
+}
+
+
+@pytest.fixture
+def laptop(monkeypatch):
+    """What the commands of a good laptop say. A command that is not in it is missing or fails."""
+    said = dict(LAPTOP)
+    monkeypatch.setattr(p0, "sh", lambda *argv: said.get(" ".join(argv), ""))
+    return said
+
+
+def vpn(*networks):
+    return json.dumps([*ROUTES, *({"dst": network, "dev": "tun0"} for network in networks)])
+
+
+@pytest.mark.parametrize(
+    ("check", "good", "command", "says", "bad"),
+    [
+        (p0.kernel, "with sch_netem", "modinfo -n sch_netem", "", "WITHOUT sch_netem"),
+        (p0.docker, "29.10.2, native", "docker version", "", "no Docker server"),
+        (p0.docker, "29.10.2, native", "docker info", "Docker Desktop", "need Docker Engine"),
+        (p0.containerlab, "0.83.0, user in", "id -nG", "me docker", "user NOT in clab_admins"),
+        (p0.containerlab, "0.83.0", "containerlab", "version: 0.84.0", "found 0.84.0, need 0.83.0"),
+        (p0.containerlab, "0.83.0", "containerlab", "", "found none"),
+        (
+            p0.labs,
+            "no other",
+            "docker ps",
+            "arlp\nabr",
+            "stop these from their own repos first: abr",
+        ),
+        (p0.subnet, "is free", "ip -j", vpn("172.16.0.0/12", "192.168.0.0/16"), "route via tun0"),
+        (p0.subnet, "is free", "ip -j", '[{"type": "blackhole", "dst": "172.20.0.0/16"}]', "used"),
+        (p0.subnet, "is free", "ip -j", "", "not known"),
+        (p0.subnet, "is free", "docker network ls", "", "not known"),
+        (p0.subnet, "is free", "docker network inspect", "", "not known"),
+        (p0.tshark, "4.6.4 with Lua, user is not", "tshark", "", "sudo apt-get install -y tshark"),
+        (p0.tshark, "4.6.4", "tshark", "TShark (Wireshark) 4.6.4.\n -Lua", "built without Lua"),
+        (p0.java, "25", "java", "", "sudo apt-get install -y default-jre-headless"),
+        (p0.java, "25", "java", "openjdk 10.0.2 2018-07-17", "10"),
+        (p0.kramdown, "1.7.31", "kramdown-rfc", "", "ruby-kramdown-rfc2629"),
+        (p0.source, "has commit 1e014c5", "git -C", "", "has NO commit 1e014c5"),
+        (p0.claude_md, "ignored and not tracked", "git check-ignore -v", "", "NOT ignored"),
+        (p0.claude_md, "not tracked", "git ls-files CLAUDE.md", "CLAUDE.md", "and TRACKED"),
+        (p0.claude_md, "not tracked", "git log --all --oneline -- CLAUDE.md", "1a x", "TRACKED"),
+        (
+            p0.private,
+            "and vendor/x are",
+            "git check-ignore .s",
+            "run/x\nruns/x",
+            "vendor/x NOT ign",
+        ),
+    ],
+)
+def test_one_wrong_answer_fails_its_line(laptop, monkeypatch, check, good, command, says, bad):
+    monkeypatch.setattr(p0.os, "geteuid", lambda: 1000)
+    verdict, line = check()
+    assert verdict, line
+    assert good in line
+    laptop[next((known for known in laptop if known.startswith(command)), command)] = says
+    verdict, line = check()
+    assert not verdict, line
+    assert bad in line
+
+
+def test_our_own_bridge_is_no_foreign_route(laptop):
+    ours = {"Name": "arlp-mgmt", "IPAM": {"Config": [{"Subnet": SUBNET}]}}
+    laptop["docker network inspect 1a 2b"] = json.dumps([*BRIDGES, ours])
+    laptop["ip -j route"] = json.dumps([*ROUTES, {"dst": SUBNET, "dev": "br-1a2b3c"}])
+    assert p0.subnet() == (True, f"{SUBNET} is free")
+
+
+def test_a_small_laptop_or_root_fails_its_line(laptop, monkeypatch):
+    monkeypatch.setattr(p0.os, "geteuid", lambda: 0)
+    assert p0.tshark() == (False, "4.6.4 with Lua, but the user is root")
+    for count, verdict in ((None, False), (3, False), (4, True)):
+        monkeypatch.setattr(p0.os, "cpu_count", lambda count=count: count)
+        assert p0.cpus()[0] is verdict
+    for free, verdict in ((4_000_000, False), (6_000_000, True)):
+        text = f"MemTotal:  12000000 kB\nMemFree: 1 kB\nMemAvailable:  {free} kB\n"
+        monkeypatch.setattr(Path, "read_text", lambda _, text=text: text)
+        assert p0.memory()[0] is verdict
+    for ports, verdict in (
+        ("32768\t60999\n", (True, "outside")),
+        ("1024\t65535\n", (False, "INSIDE")),
+    ):
+        monkeypatch.setattr(Path, "read_text", lambda _, text=ports: text)
+        where = f"ip_local_port_range {ports.replace('\t', ' ').strip()}"
+        assert p0.port() == (verdict[0], f"61180 is {verdict[1]} {where}")
+
+
+def test_a_tool_that_differs_from_its_pin_fails_its_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(p0, "ROOT", tmp_path)
+    for folder in ("scripts", "vendor"):
+        (tmp_path / folder).mkdir()
+    sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"  # of hello
+    (tmp_path / "scripts/fetch-tools.sh").write_text(f"TLA_VERSION=1.8.0\nTLA_SHA256={sha256}\n")
+    assert p0.tools() == (False, "run make tools-tla")
+    (tmp_path / "vendor/tla2tools.jar").write_text("hello")
+    assert p0.tools() == (True, "tla2tools 1.8.0 in vendor/, checksum matches")
+    (tmp_path / "vendor/tla2tools.jar").write_text("hello!")
+    assert p0.tools() == (False, "tla2tools.jar differs from the pin, run make tools-tla")
+
+
+@pytest.mark.parametrize(
+    ("uv", "version", "code", "verdict", "line"),
+    [
+        ("0.14.0", "3.14.11", 0, True, "uv 0.14.0, Python 3.14.11, uv sync clean"),
+        ("0.13.9", "3.14.11", 0, False, "uv 0.13.9, Python 3.14.11, uv sync clean"),
+        ("0.14.0", "3.14.10", 0, False, "uv 0.14.0, Python 3.14.10, uv sync clean"),
+        ("0.14.0", "3.14.11", 1, False, "uv 0.14.0, Python 3.14.11, uv sync NOT clean"),
+    ],
+)
+def test_the_python_line(laptop, monkeypatch, uv, version, code, verdict, line):
+    laptop["uv --version"] = f"uv {uv}"
+    monkeypatch.setattr(p0.platform, "python_version", lambda: version)
+    monkeypatch.setattr(
+        subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, code)
+    )
+    assert p0.python() == (verdict, line)
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
+    for level in ("GLOBAL", "SYSTEM"):  # signing or a hook of the developer has no place here
+        monkeypatch.setenv(f"GIT_CONFIG_{level}", "/dev/null")
+
     def git(*argv):
         subprocess.run(["git", "-C", tmp_path, *argv], check=True, capture_output=True)
 
@@ -64,19 +218,39 @@ def repo(tmp_path, monkeypatch):
     return git, commit
 
 
+OURS = "origin is hanksqt/Agent-Kill-Switch"
+
+
 def test_a_branch_that_grows_from_main_belongs_to_the_repo(repo):
     git, commit = repo
-    assert p0.remote() == (True, "origin is hanksqt/Agent-Kill-Switch, branch main")
+    assert p0.remote() == (True, f"{OURS}, branch main")
     git("switch", "-c", "feat/phase-9")
     commit("work")
-    assert p0.remote()[0]
+    assert p0.remote() == (True, f"{OURS}, branch feat/phase-9, grown from main")
+    git("switch", "--detach")
+    assert p0.remote() == (True, f"{OURS}, no branch, grown from main")
+
+
+def test_a_clone_that_never_had_a_main_of_its_own_knows_the_one_of_github(repo):
+    git, commit = repo
+    git("update-ref", "refs/remotes/origin/main", "main")
+    git("switch", "-c", "feat/phase-9")
+    git("branch", "-D", "main")
+    assert p0.remote() == (True, f"{OURS}, branch feat/phase-9, grown from main")
+    git("switch", "--orphan", "main")  # the same name, but another history
+    commit("something else")
+    assert p0.remote() == (False, f"{OURS}, branch main, NOT grown from the main of GitHub")
 
 
 def test_another_origin_or_a_history_apart_from_main_does_not(repo):
     git, commit = repo
     git("switch", "--orphan", "elsewhere")
     commit("something else")
-    assert p0.remote() == (False, "origin is hanksqt/Agent-Kill-Switch, not grown from branch main")
+    assert p0.remote() == (False, f"{OURS}, branch elsewhere, NOT grown from main")
     git("switch", "main")
     git("remote", "set-url", "origin", "https://github.com/hanksqt/Agent-Border-Router.git")
     assert p0.remote() == (False, "origin is hanksqt/Agent-Border-Router, branch main")
+    git("remote", "set-url", "origin", "https://me:secret@git.corp.example/x.git")
+    assert p0.remote() == (False, "origin is not on GitHub, branch main")
+    git("remote", "remove", "origin")
+    assert p0.remote() == (False, "origin is missing, branch main")

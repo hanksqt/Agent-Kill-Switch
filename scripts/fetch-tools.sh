@@ -70,13 +70,12 @@ mcp() {
     git init -q vendor/python-sdk
     git -C vendor/python-sdk remote add origin "$MCP_URL"
   fi
-  if [ "$(git -C vendor/python-sdk rev-parse -q --verify HEAD)" = "$MCP_COMMIT" ]; then
-    echo "python-sdk: already at $MCP_COMMIT"
-  else
+  if ! git -C vendor/python-sdk cat-file -e "$MCP_COMMIT^{commit}" 2>/dev/null; then
     git -C vendor/python-sdk fetch -q --depth 1 origin "$MCP_COMMIT"
-    git -C vendor/python-sdk checkout -q --detach "$MCP_COMMIT"
-    echo "python-sdk: checked out $MCP_COMMIT"
   fi
+  # Always, because somebody may have changed a file, or an earlier try may have died in the middle
+  git -C vendor/python-sdk checkout -q --force --detach "$MCP_COMMIT"
+  echo "python-sdk: at $MCP_COMMIT"
   npm ci --prefix interop/mcp-conformance --ignore-scripts --no-audit --no-fund
 }
 

@@ -1,7 +1,15 @@
-"""The output format and the exit codes that every phase check relies on (Section 6, rule 3)."""
+"""The output format and the exit codes that every phase check relies on (Section 6, rule 3).
 
+Copied from Agent-Border-Router tests/unit/test_checks_report.py, commit 1e014c5. Changed: `all`
+starts processes, and the comparison with the spec and the real command are new.
+"""
+
+import importlib
+import re
 import subprocess
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,12 +41,19 @@ def test_info_lines_are_printed_but_never_counted(capsys):
     assert code == 0
 
 
-def test_a_crashing_check_is_a_failure_and_the_rest_still_run(capsys):
+@pytest.mark.parametrize(
+    ("error", "line"),
+    [
+        (ValueError("bad output"), "FAIL a: ValueError: bad output"),
+        (SystemExit(0), "FAIL a: SystemExit: 0"),  # a command line that was called in here
+    ],
+)
+def test_a_crashing_check_is_a_failure_and_the_rest_still_run(capsys, error, line):
     def crash():
-        raise ValueError("bad output")
+        raise error
 
     code, out = run([("a", crash), ("b", lambda: (True, "y"))], capsys)
-    assert out == ["FAIL a: ValueError: bad output", "PASS b: y", "check-p0: FAIL (1/2)"]
+    assert out == [line, "PASS b: y", "check-p0: FAIL (1/2)"]
     assert code == 1
 
 
@@ -91,3 +106,26 @@ def test_all_gives_every_phase_a_process_of_its_own(monkeypatch, capsys, codes, 
 def test_an_unknown_phase_is_a_wrong_command(argv, capsys):
     assert command.main(argv) == 64
     assert "usage: python -m arlp.checks" in capsys.readouterr().err
+
+
+def test_one_phase_runs_its_own_checks(monkeypatch, capsys):
+    broken = SimpleNamespace(CHECKS=[("a", lambda: (False, "no"))])
+    monkeypatch.setitem(sys.modules, "arlp.checks.p0", broken)
+    assert command.main(["p0"]) == 1
+    assert capsys.readouterr().out.splitlines() == ["FAIL a: no", "check-p0: FAIL (0/1)"]
+
+
+def test_the_exit_code_reaches_the_shell():
+    done = subprocess.run([sys.executable, "-m", "arlp.checks", "p99"], capture_output=True)
+    assert done.returncode == 64
+
+
+SPEC = (Path(__file__).parents[3] / "PROJECT_SPEC.md").read_text()
+
+
+@pytest.mark.parametrize("phase", command.phases())
+def test_a_phase_has_exactly_the_lines_that_the_spec_shows(phase):
+    text = SPEC.partition(f"\n### Phase {phase[1:]}: ")[2]
+    shown = text.partition(f"`make check-{phase}`\n")[2].split("```")[1]
+    checks = importlib.import_module(f"arlp.checks.{phase}").CHECKS
+    assert [name for name, _ in checks] == re.findall(r"^ *(?:PASS|INFO) (\S+):", shown, re.M)

@@ -1,7 +1,8 @@
 """Phase 0: the laptop is ready, the outside tools are here, and private files stay private.
 
 Copied from Agent-Border-Router src/abr/checks/p0.py, commit 1e014c5. Changed: names and addresses
-of this lab, one tool instead of two, and the items source, git.remote and node are new.
+of this lab, one tool instead of two, every route of a device counts, and the items source,
+git.remote and node are new.
 """
 
 from __future__ import annotations
@@ -51,6 +52,15 @@ def foreign_users(networks: Mapping[str, Iterable[str]], subnet: str) -> list[st
         for name, subnets in networks.items()
         if name != LAB_NETWORK and any(wanted.overlaps(ipaddress.ip_network(s)) for s in subnets)
     )
+
+
+def routes(text: str) -> dict[str, list[str]]:
+    """Which networks lie behind each device, from the JSON of `ip route`."""
+    found: dict[str, list[str]] = {}
+    for route in json.loads(text):
+        if route["dst"] != "default":
+            found.setdefault(f"route via {route.get('dev', 'no device')}", []).append(route["dst"])
+    return found
 
 
 def outside(range_text: str, port: int) -> bool:
@@ -107,14 +117,16 @@ def labs() -> tuple[bool, str]:
 
 def subnet() -> tuple[bool, str]:
     ids = sh("docker", "network", "ls", "-q").split()
+    bridges = ids and sh("docker", "network", "inspect", *ids)
+    reachable = sh("ip", "-j", "route")
+    if not bridges or not reachable:
+        return False, f"{LAB_SUBNET}: not known, docker network or ip route gives no answer"
     networks = {
         net["Name"]: [c["Subnet"] for c in net["IPAM"]["Config"] or [] if "Subnet" in c]
-        for net in json.loads(sh("docker", "network", "inspect", *ids) or "[]")
+        for net in json.loads(bridges)
     }
     if LAB_NETWORK not in networks:  # our own bridge would show up as a route
-        for route in json.loads(sh("ip", "-j", "route") or "[]"):
-            if route["dst"] != "default":
-                networks[f"route via {route['dev']}"] = [route["dst"]]
+        networks |= routes(reachable)
     users = foreign_users(networks, LAB_SUBNET)
     return not users, f"{LAB_SUBNET} is {'used by ' + ', '.join(users) if users else 'free'}"
 
@@ -186,11 +198,21 @@ def source() -> tuple[bool, str]:
 
 def remote() -> tuple[bool, str]:
     """A phase is built on a branch of its own, which has to grow from main."""
-    origin = find(r"github\.com[:/](.+?)(?:\.git)?$", sh("git", "remote", "get-url", "origin"))
+    url = sh("git", "remote", "get-url", "origin")
+    # The address of another host is not shown, because a password can be in it
+    origin = find(r"github\.com[:/](.+?)(?:\.git)?$", url) or (
+        "not on GitHub" if url else "missing"
+    )
+    branch = sh("git", "branch", "--show-current")
+    published = bool(sh("git", "rev-parse", "--verify", "origin/main"))
     # git merge-base prints a commit only if the two have a common past
-    grown = bool(sh("git", "merge-base", "main", "HEAD"))
-    where = "branch main" if grown else "not grown from branch main"
-    return origin == REPO and grown, f"origin is {origin or 'missing'}, {where}"
+    grown = bool(sh("git", "merge-base", "origin/main" if published else "main", "HEAD"))
+    where = f"branch {branch}" if branch else "no branch"
+    if not grown:
+        where += f", NOT grown from {'the main of GitHub' if published else 'main'}"
+    elif branch != "main":
+        where += ", grown from main"
+    return origin == REPO and grown, f"origin is {origin}, {where}"
 
 
 def claude_md() -> tuple[bool, str]:
