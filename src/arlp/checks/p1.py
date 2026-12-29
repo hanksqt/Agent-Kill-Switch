@@ -16,6 +16,7 @@ from cryptography import x509
 from arlp import ROOT
 from arlp.checks.common import LIMIT, ci_run, names, passed, tested
 from arlp.checks.report import Check
+from arlp.clock import Clock
 from arlp.crypto.pki import create_ca, issue_leaf
 from arlp.names import EntryId
 
@@ -71,6 +72,20 @@ def ids() -> tuple[bool, str]:
     return same and broken == 6, f"{text} read and written, {broken} broken ones refused"
 
 
+def clock_jump() -> tuple[bool, str]:
+    class Moved(Clock):
+        by = 0
+
+        def wall(self) -> int:
+            return super().wall() + self.by
+
+    clock, noticed = Moved(), []
+    for clock.by in (600, 400):
+        noticed.append(clock.jumped(500) != 0)
+    first, second = ("noticed" if seen else "not" for seen in noticed)
+    return noticed == [True, False], f"600 ms {first}, 400 ms {second}"
+
+
 def certificate_names() -> tuple[bool, str]:
     wanted, found = [[f"{node}.corp.example"] for node in NODES], []
     with tempfile.TemporaryDirectory() as folder:
@@ -114,10 +129,7 @@ CHECKS: list[Check] = [
     ("names.ids", ids),
     (
         "clock.jump",
-        tested(
-            "600 ms noticed, 400 ms not",
-            {"unit/test_clock": "a_jump_is_seen_when_it_is_larger_than_the_margin"},
-        ),
+        clock_jump,
     ),
     (
         "pki.strict",

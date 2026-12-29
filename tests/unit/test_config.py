@@ -17,7 +17,9 @@ from arlp.config import GatewayConfig, IssuerConfig, load
 from arlp.crypto.keys import private_from_seed, public_hex
 from arlp.crypto.pki import create_ca, issue_leaf
 
-SOC1, SOC2, GW1 = (public_hex(private_from_seed(bytes([n]) * 32)) for n in (0x01, 0x02, 0x11))
+SOC1, SOC2, GW1, NEW = (
+    public_hex(private_from_seed(bytes([n]) * 32)) for n in (0x01, 0x02, 0x11, 0x12)
+)
 
 # What must be there, and nothing else
 GATEWAY = f"""
@@ -263,7 +265,7 @@ def test_a_missing_file(read, path):
         (("arlp", "port"), 65536),
         (("arlp", "port"), True),
         (("https", "port"), "https"),
-        (("issuers", "soc3_corp"), SOC1),
+        (("issuers", "soc3_corp"), NEW),
         (("issuers", "soc3.corp.example"), "8a88"),
         (("neighbors", "GW2"), "10.1.2.2"),
         (("neighbors", "gw3.corp.example"), "10.1.3"),
@@ -354,6 +356,21 @@ def test_a_transmitter_is_there_only_once(read):
     with pytest.raises(ValueError) as error:
         read({"signals": [nobody, nobody]}, ISSUER)
     assert problems(error) == [f"signals.{n}.issuer: Field required" for n in (0, 1)]
+
+
+@pytest.mark.parametrize("text", [GATEWAY, ISSUER])
+def test_two_issuers_never_have_the_same_key(read, text):
+    """Whoever has it could lift the stops of both. It happens when somebody copies a key file."""
+    issuers = {"soc1.corp.example": SOC1, "soc2.corp.example": SOC1, "SOC3": NEW}
+    with pytest.raises(ValueError) as error:
+        read({"issuers": issuers}, text)
+    assert (
+        problems(error)[0] == "issuers: soc1.corp.example and soc2.corp.example have the same key"
+    )
+    assert any(problem.startswith("issuers.SOC3") for problem in problems(error))
+    with pytest.raises(ValueError) as error:
+        read({"issuers": {"soc1.corp.example": None, "soc2.corp.example": None}}, text)
+    assert "same key" not in str(error.value)
 
 
 def test_a_wrong_metadata_url_is_told_both_forms(read):
@@ -479,7 +496,7 @@ MISTAKES = [
     (GATEWAY, ("tls", "key"), "nowhere"),
     (GATEWAY, ("arlp", "port"), 0),
     (GATEWAY, ("issuers", "soc2.corp.example"), "8139"),
-    (GATEWAY, ("issuers", "SOC3"), SOC1),
+    (GATEWAY, ("issuers", "SOC3"), NEW),
     (GATEWAY, ("neighbors", "gw2.corp.example"), "10.1.2"),
     (GATEWAY, ("neighbors", "GW3"), "10.1.3.2"),
     (GATEWAY, ("timers", "margin_ms"), 2**32),

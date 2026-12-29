@@ -68,6 +68,20 @@ def test_ids(monkeypatch):
         assert p1.ids()[0] is (count == 6)
 
 
+def test_an_id_that_changes_on_the_way_is_noticed(monkeypatch):
+    monkeypatch.setattr(p1, "names", lambda file: ["test_a_broken_id_is_refused"] * 6)
+    assert p1.ids()[0]
+    monkeypatch.setattr(p1.EntryId, "__str__", lambda self: "soc1.corp.example/10/00000000")
+    assert not p1.ids()[0]
+
+
+@pytest.mark.parametrize("broken", [lambda self, margin: 0, lambda self, margin: 600])
+def test_clock_jump(monkeypatch, broken):
+    assert p1.clock_jump() == (True, "600 ms noticed, 400 ms not")
+    monkeypatch.setattr(p1.Clock, "jumped", broken)
+    assert not p1.clock_jump()[0]
+
+
 def test_certificate_names(monkeypatch):
     def with_another_name(ca, name, folder):
         issue_leaf(ca, name.replace("gw8.", "gw9."), folder)

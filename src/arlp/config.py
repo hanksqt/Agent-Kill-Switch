@@ -268,6 +268,17 @@ class NodeConfig(Section):
     log: Path = Path("/var/log/arlp/events.jsonl")
     lab: dict[str, Any] | None = None  # arlp.lab.switches knows what is in there
 
+    @field_validator("issuers", mode="wrap")
+    @classmethod
+    def _each_with_its_own_key(cls, issuers: Any, check: Check) -> Any:
+        """Whoever has the key of two issuers can lift the stops of both."""
+        names: dict[str, list[str]] = {}
+        for name, key in issuers.items() if isinstance(issuers, dict) else ():
+            if isinstance(key, str):
+                names.setdefault(key, []).append(str(name))
+        same = [" and ".join(both) for both in names.values() if len(both) > 1]
+        return _checked(issuers, check, f"{same[0]} have the same key" if same else None)
+
     @field_validator("neighbors", mode="wrap")
     @classmethod
     def _only_others(cls, neighbors: Any, check: Check, info: ValidationInfo) -> Any:

@@ -52,6 +52,19 @@ def test_a_public_key_that_does_not_fit_on_the_disk_is_an_error(tmp_path):
     # Python itself adds two lines, because it tries once more at the exit
     assert done.stderr.startswith("error: [Errno 27] File too large\n")
     assert "Traceback" not in done.stderr
+    assert not (tmp_path / "signing.key").exists()  # nobody knows its public key, so try again
+
+
+def test_an_error_of_ours_shows_no_variables(tmp_path):
+    """typer could print a box with the variables of every function, and one of them is a key."""
+    code = "from arlp import cli; cli.keys.public_hex = lambda key: 1 / 0; cli.app()"
+    done = subprocess.run(
+        [sys.executable, "-c", code, "key", "new", tmp_path / "signing.key"],
+        capture_output=True,
+        text=True,
+    )
+    assert done.stderr.startswith("Traceback (most recent call last):\n")
+    assert done.stderr.endswith("ZeroDivisionError: division by zero\n")
 
 
 def test_what_an_operator_gets_wrong_is_one_line_and_no_traceback(arlp, tmp_path):

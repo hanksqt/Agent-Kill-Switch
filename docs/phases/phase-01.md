@@ -33,7 +33,7 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `docs/decisions.md` | D1 to D30 from the plan, and everything I decide while building |
 | `specs/phase-1/plan.md` | The plan this phase was built from |
 | `pyproject.toml` | New: `README.md` is the description of the package |
-| `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.22, 4.11, 5.1, 5.2, this phase, and a sentence in Phase 12. The reasons are in `docs/decisions.md` |
+| `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.12, 3.22, 4.11, 5.1, 5.2, this phase, and a sentence in Phase 12. The reasons are in `docs/decisions.md` |
 
 `events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, parts of `config.py`, and the checks come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top.
 
@@ -54,7 +54,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 617 passed
+PASS project.tests: 624 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
@@ -71,7 +71,7 @@ check-p1: PASS (11/11)
 
 ## Decisions
 
-D37 to D41, D43 to D47, D52, D58 to D60, D62 and D63 in [decisions.md](../decisions.md). Four of them are stricter than the plan was. A name whose last part has no letter is refused, because it could be an IP address. A certificate for `*.corp.example` identifies nobody. The core may import a short list of modules and nothing else, and the audience of a transmitter always has to be in the configuration.
+D37 to D41, D43 to D47, D52, D58 to D60 and D62 to D65 in [decisions.md](../decisions.md). Many of them are stricter than the plan was, for example these four. A name whose last part has no letter is refused, because it could be an IP address. A certificate for `*.corp.example` identifies nobody. The core may import a short list of modules and nothing else, and the audience of a transmitter always has to be in the configuration.
 
 What comes later on purpose: the job `product` in `ci.yml` will also import `arlp.guard` when Phase 6 has built it, and `arlp.config` gets a function for JSON in Phase 5, when the admin API needs it.
 
@@ -109,6 +109,14 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - A full disk left half a folder with a certificate behind, and the next try failed because the folder was already there.
    - The test for private files read the files on the disk. A key that was staged and then deleted would have reached GitHub before CI noticed. It reads what git holds now, and `KEY.PEM` counts like `key.pem`.
    - A configuration could name the same transmitter twice, with two audiences and two keys.
+
+9. The sixth review found six:
+   - About half of all mistyped public keys belong to no point of the curve. They were loaded, and the node would have stayed closed without saying why. The message names the key now.
+   - Two issuers could have the same key, which happens when somebody copies a key file. Whoever has that key could lift the stops of both.
+   - When `arlp key new` could not print the public key, the private one stayed behind and was in the way of the next try.
+   - Everybody on the machine could read the file with the TLS secrets of the lab.
+   - The line `clock.jump` named two cases and did not count them. The check asks the clock itself now.
+   - This page left out Section 3.12, and it said that four decisions are stricter than the plan when it is more than twice as many.
 
 ## Not proven
 

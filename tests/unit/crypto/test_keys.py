@@ -120,3 +120,19 @@ def test_a_key_that_anybody_can_sign_for_is_not_a_public_key(key):
     with pytest.raises(ValueError, match="not a public key") as error:
         load_public(key.hex())
     assert key.hex() not in str(error.value)
+
+
+def test_half_of_all_numbers_are_no_public_key():
+    """No point of the curve has this y, so a mistyped key is often seen when it is loaded."""
+    texts = [y.to_bytes(32, "little").hex() for y in range(2, 40)]
+    refused = []
+    for text in texts:
+        try:
+            load_public(text)
+        except ValueError as error:
+            assert str(error) == "not a public key: no point of the curve belongs to it"
+            refused.append(int(text[:2], 16))
+    # From x^2 = (y^2 - 1) / (d y^2 + 1), worked out with another program
+    assert refused[:9] == [2, 7, 8, 11, 12, 13, 17, 20, 22]
+    for _ in range(50):
+        load_public(public_hex(new_key()))

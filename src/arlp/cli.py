@@ -40,4 +40,8 @@ def key_new(file: Annotated[Path, typer.Argument(help="Where to write the privat
     private = keys.new_key()
     with _one_line_errors():
         keys.save_private(file, private)
-        typer.echo(keys.public_hex(private))
+        try:
+            typer.echo(keys.public_hex(private))
+        except OSError:
+            file.unlink()  # nobody has seen its public key, and the next try needs the name
+            raise

@@ -99,6 +99,7 @@ def log_keys(context: ssl.SSLContext, file: Path) -> None:
     """Lab only: writes the secrets of every connection to a file, so Wireshark can decrypt it."""
     if not in_the_lab():
         raise PermissionError("tls_key_log is a lab switch, it needs ARLP_LAB=1")
+    file.touch(mode=0o600)
     context.keylog_filename = str(file)
 
 

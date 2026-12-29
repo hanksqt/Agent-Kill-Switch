@@ -355,5 +355,7 @@ def test_in_the_lab_the_file_gets_the_secrets_of_every_connection(lab, tmp_path,
     log_keys(server, tmp_path / "keys.log")
     handshake(client, server)
     handshake(client, server)
+    assert stat.S_IMODE((tmp_path / "keys.log").stat().st_mode) == 0o600
+    log_keys(client, tmp_path / "keys.log")  # a node that starts again adds to the file
     text = (tmp_path / "keys.log").read_text()
     assert text.count("CLIENT_TRAFFIC_SECRET_0 ") == text.count("SERVER_TRAFFIC_SECRET_0 ") == 2

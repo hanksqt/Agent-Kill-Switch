@@ -646,7 +646,7 @@ The sender closes the connection after an ERROR.
 4. A signature MUST be checked over the octets as received. A receiver MUST NOT encode the fields again for that.
 5. A node passes a record on with exactly the octets it received.
 6. The key that signs records is not the key of the TLS certificate. Certificates are renewed often. An issuer's key is the root of all trust here and changes only together with the configuration.
-7. A public key whose point has a small order MUST NOT make any signature right, and a configuration with one is refused. For such a key anybody can make signatures without a private key [tested: 63 to 100 percent of all messages]. 32 zero octets are one, and somebody could leave them where a key belongs.
+7. A public key whose point has a small order MUST NOT make any signature right, and a configuration with one is refused. For such a key anybody can make signatures without a private key [tested: 63 to 100 percent of all messages]. 32 zero octets are one, and somebody could leave them where a key belongs. A key that belongs to no point of the curve is refused too, and so are two issuers with the same key.
 
 ### 3.13 Session state machine
 
