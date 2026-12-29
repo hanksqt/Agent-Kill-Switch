@@ -1,8 +1,8 @@
 """Nothing private is ever tracked, because the repo is public.
 
-Copied from Agent-Border-Router tests/unit/test_hygiene.py, commit 1e014c5. Changed: one more
-version that looks like an address. The tests of the layers and of the version have files of their
-own here.
+Copied from Agent-Border-Router tests/unit/test_hygiene.py, commit 1e014c5. Changed: more names
+that are private, and more numbers that only look like an address. The tests of the layers and of
+the version have files of their own here.
 """
 
 import re
@@ -35,17 +35,26 @@ def tracked():
 
 
 def is_private(path):
-    return path.name == "CLAUDE.md" or path.parts[0] in FOLDERS or path.suffix in {".key", ".pem"}
+    return (
+        path.name in {"CLAUDE.md", ".env"}
+        or path.name.startswith(".env.")
+        or path.parts[0] in FOLDERS
+        or path.suffix in {".key", ".pem"}
+    )
 
 
 @pytest.mark.parametrize(
-    "name", ["CLAUDE.md", "docs/CLAUDE.md", ".secrets/x", "run/lab/x", "runs/x", "a.pem", "b/c.key"]
+    "name",
+    ["CLAUDE.md", "docs/CLAUDE.md", ".secrets/x", "run/lab/x", "runs/x", "a.pem", "b/c.key"]
+    + [".env", "lab/.env.local"],
 )
 def test_private_names_are_recognized(name):
     assert is_private(PurePath(name))
 
 
-@pytest.mark.parametrize("name", ["src/arlp/crypto/keys.py", "docs/runbook.md", "lab/run/x"])
+@pytest.mark.parametrize(
+    "name", ["src/arlp/crypto/keys.py", "docs/runbook.md", "lab/run/x", "docs/.environment"]
+)
 def test_ordinary_names_are_not(name):
     assert not is_private(PurePath(name))
 
@@ -77,14 +86,24 @@ ADDRESS = re.compile(r"(?<![\w.-])\d{1,3}(?:\.\d{1,3}){3}(?![\w-]|\.\d)")
 VERSIONS = {"3.0.5.0", "25.0.5.1"}  # of WSL and of OpenJDK
 
 
+def is_real(text):
+    try:
+        return text not in VERSIONS and ip_address(text).is_global
+    except ValueError:  # 300.1.2.3 is some number and no address
+        return False
+
+
 def test_no_tracked_file_names_a_real_address():
     """Only private ones, loopback and those for documentation."""
-    assert ip_address(*ADDRESS.findall("ask 8.8.8" + ".8.")).is_global
+    assert [is_real(text) for text in ADDRESS.findall("ask 8.8.8" + ".8. or 300.1.2.3")] == [
+        True,
+        False,
+    ]
     found = {
         (str(path), address)
         for path in tracked()
         if (ROOT / path).is_file()
         for address in ADDRESS.findall((ROOT / path).read_text(errors="ignore"))
-        if address not in VERSIONS and ip_address(address).is_global
+        if is_real(address)
     }
     assert found == set()

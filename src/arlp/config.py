@@ -1,8 +1,8 @@
 """The configuration files of a gateway and an issuer (Section 4.11).
 
 Section, load and Tls are copied from Agent-Border-Router src/abr/config.py, commit 1e014c5.
-Changed: the models, and a key that is there twice is an error. What programs of the lab need is in
-arlp.lab.config.
+Changed: the models, a key that is there twice is an error, and a value can have two problems at
+once. What programs of the lab need is in arlp.lab.config.
 """
 
 from __future__ import annotations
