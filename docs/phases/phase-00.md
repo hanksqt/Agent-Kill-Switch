@@ -12,18 +12,22 @@ A repo that keeps private files out from its first commit, a locked Python envir
 | `LICENSE` | MIT, the same text as in my other repos |
 | `PROJECT_SPEC.md` | The plan for everything. Section 5.1 has `docs/phases/` now |
 | `pyproject.toml`, `uv.lock`, `.python-version` | Python 3.14.11 and 85 locked packages. The product needs 27 of them, the rest is for the lab, the tests and the draft |
-| `Makefile` | Every command a person or CI runs. `make help` lists them |
+| `Makefile` | The commands that I type and that CI runs. `make help` lists them all |
 | `scripts/fetch-tools.sh` | Downloads the TLA+ tools, Keycloak and the MCP example server into `vendor/`. This phase only runs the part for TLA+ |
 | `src/arlp/__init__.py` | The version, the path of the repo, and the exception that stands for "the lab is not running" |
+| `src/arlp/checks/__init__.py` | One line that says what the package is |
 | `src/arlp/checks/report.py` | Runs a list of checks and prints one PASS, FAIL or INFO line for each |
 | `src/arlp/checks/__main__.py` | `python -m arlp.checks p0`, or `all` |
 | `src/arlp/checks/common.py` | What the checks share: run a command, run tests, ask GitHub for the last CI run, read a capture with TShark |
 | `src/arlp/checks/p0.py` | The 20 lines of `make check-p0` |
 | `tests/conftest.py` | Gives every test the marker of its folder, so `pytest -m local` runs `tests/local` and nothing else |
-| `tests/unit/checks/test_report.py`, `test_p0.py` | The format and the exit codes of a check, and the parts of the preflight check that have to decide something |
+| `tests/unit/checks/test_report.py` | The format and the exit codes of a check. It also compares the lines of every phase check with the ones that the spec shows, so nobody can leave one out |
+| `tests/unit/checks/test_common.py` | A test that fails, is skipped or is missing never counts as passed |
+| `tests/unit/checks/test_p0.py` | Every line of the preflight check on a good laptop, and on one where only that line is wrong |
+| `docs/phases/README.md`, `phase-00.md` | How far the project is, and this page |
 | `specs/phase-0/plan.md` | The plan this phase was built from |
 
-The check harness, the preflight check and the download script come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top.
+The check harness, the preflight check, their tests, the Makefile and the download script come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top, and what changed.
 
 ## Run it
 
@@ -34,7 +38,7 @@ make lint test
 make check-p0
 ```
 
-`make setup` needs uv 0.14.0. It installs everything into `.venv`. A second `make tools-tla` downloads nothing.
+`make setup` needs uv 0.14.0. It installs the product, the lab and the test tools into `.venv`. What only the Internet-Draft needs comes in Phase 13. A second `make tools-tla` downloads nothing.
 
 ## The gate
 
@@ -69,15 +73,18 @@ check-p0: PASS (18/18)
 | Decision | Reason |
 |---|---|
 | Every phase is built on its own branch, `feat/phase-N`, and then merged into `main` without a merge commit | `main` only gets work that has passed its check. The history stays a straight line |
-| `git.remote` asks whether the current branch has grown from `main`, and not whether it is `main` | The check has to work on the branch of a phase too. A history that has nothing in common with `main` still fails |
-| `make check-all` starts every phase in a process of its own and prints a line at the end that names the phases that failed | The checks of the later phases start a lab. It has to be gone before the next phase looks |
-| `python -m arlp.checks.common` names tests by their path below `tests/`, for example `unit/core/test_log` | Agent-Border-Router has all tests in one folder. Here they mirror `src/arlp`, and two files can have the same name |
+| `git.remote` prints the current branch and asks whether it has grown from `main`, and not whether it is `main` | The check has to work on the branch of a phase too. A history that has nothing in common with `main` still fails |
+| `make check-all` starts every phase in a process of its own and prints a line at the end that names the phases that failed | The checks of the later phases start a lab. It has to be gone before the next phase looks. In Phase 13 this moves into the line `all` of `check-p13`, so that no phase runs twice |
+| Every target of the Makefile runs Python with `uv run --frozen` | Plain `uv run` writes a new `uv.lock` when the old one does not fit `pyproject.toml`. The check would never see the old one |
+| The checks name tests by their path below `tests/`, for example `unit/core/test_log` | Agent-Border-Router has all tests in one folder. Here they mirror `src/arlp`, and two files can have the same name |
 | `scripts/fetch-tools.sh mcp` stops with a message until Phase 12 | It installs the conformance kit from a lock file that comes in that phase. So `make tools` works from Phase 12 on, and until then it is `make tools-tla` |
 
 ## Problems
 
 1. pytest stopped before the first test. pytest-asyncio 1.5.0 warns when `asyncio_default_fixture_loop_scope` is not set, and warnings are errors here. Section 5.4 of the spec did not have the setting. It is in `pyproject.toml` and in the spec now.
-2. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+2. The first review broke the check on purpose and found two lines that could not fail. `python` said that the environment is clean although `uv.lock` did not fit, because `uv run` had already written a new one. `subnet` only looked at the last route of every device, so it said "free" next to a VPN that has the whole range. Both are fixed. Every line of the check now has a test with a laptop on which it has to fail, except `loopback`, `node` and `skills`.
+3. The same review found that nothing tested `common.py`, which every later check stands on. It has its own tests now. They also showed that a colored output or a run that dies without a word confused it.
+4. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 

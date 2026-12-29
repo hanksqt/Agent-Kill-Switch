@@ -1,4 +1,8 @@
-"""The configuration files (Section 4.11): every key, and every way to get one wrong."""
+"""The configuration files (Section 4.11): every key, and every way to get one wrong.
+
+The shape and a few cases are from Agent-Border-Router tests/unit/test_config.py, commit 1e014c5.
+The models are others.
+"""
 
 import copy
 import ssl

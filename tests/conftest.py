@@ -1,4 +1,8 @@
-"""Every test gets the marker of its folder, so `-m local` selects tests/local and nothing else."""
+"""Every test gets the marker of its folder, so `-m local` selects tests/local and nothing else.
+
+Copied from Agent-Border-Router tests/conftest.py, commit 1e014c5. Changed: only the markers are
+left.
+"""
 
 from pathlib import Path
 

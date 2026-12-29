@@ -1,4 +1,9 @@
-"""Nothing private is ever tracked, because the repo is public."""
+"""Nothing private is ever tracked, because the repo is public.
+
+Copied from Agent-Border-Router tests/unit/test_hygiene.py, commit 1e014c5. Changed: one more
+version that looks like an address. The tests of the layers and of the version have files of their
+own here.
+"""
 
 import re
 import subprocess

@@ -1,4 +1,8 @@
-"""The event log of Section 4.13."""
+"""The event log of Section 4.13.
+
+Copied from Agent-Border-Router tests/unit/test_events.py, commit 1e014c5. Changed: the names of
+the fields.
+"""
 
 import errno
 import io

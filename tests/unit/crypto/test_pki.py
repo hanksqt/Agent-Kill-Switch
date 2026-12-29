@@ -1,4 +1,8 @@
-"""The lab CA, its certificates, and TLS contexts that are strict on both sides."""
+"""The lab CA, its certificates, and TLS contexts that are strict on both sides.
+
+Copied from Agent-Border-Router tests/unit/test_pki.py, commit 1e014c5. Changed: the name rule of
+Section 3.3, and the context for clients without a certificate.
+"""
 
 import ssl
 import stat

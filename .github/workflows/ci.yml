@@ -1,3 +1,4 @@
+# Copied from Agent-Border-Router .github/workflows/ci.yml, commit 1e014c5. Changed: names and jobs.
 name: ci
 
 on:

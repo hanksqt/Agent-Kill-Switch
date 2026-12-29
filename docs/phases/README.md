@@ -18,7 +18,7 @@ A phase is done when one full round of four steps finds nothing:
 
 What needs me. Nothing in the repo depends on these.
 
-1. Section 0.2 of the spec asks for a look at the Claude Code setup of this laptop before the first push. Claude Code's own permission check refused to start the scanner, so I have to do it myself:
+1. Section 0.2 of the spec asks for a look at the Claude Code setup of this laptop before the first push. Claude Code's own permission check refused to start the scanner, so I have to do it myself, and `main` is already public without it:
    ```
    npx --yes ecc-agentshield@1.6.0 scan
    ```
