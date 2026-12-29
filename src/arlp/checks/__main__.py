@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from arlp.checks.common import leave_git
 from arlp.checks.report import run_checks, spec_lines
 
 
@@ -33,6 +34,7 @@ def run_all(names: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
+    leave_git()
     names = phases()
     if len(argv) != 1 or argv[0] not in [*names, "all"]:
         print(f"usage: python -m arlp.checks {{{'|'.join(names)}|all}}", file=sys.stderr)

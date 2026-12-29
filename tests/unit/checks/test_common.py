@@ -2,12 +2,14 @@
 
 import ast
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from arlp.checks import __main__ as checks
 from arlp.checks import common
 
 TESTS = Path(__file__).parents[2]
@@ -54,6 +56,41 @@ def test_a_command_that_nobody_may_look_for_or_that_hangs_says_nothing_too(tmp_p
     assert common.sh("npm", "--version") == ""
 
 
+def test_the_reason_why_a_command_said_nothing():
+    why = []
+    assert common.sh("sh", "-c", "echo half; echo no such run >&2; exit 1", why=why) == ""
+    assert common.sh("sh", "-c", "exit 3", why=why) == ""
+    assert common.sh("no-such-command", why=why) == ""
+    assert common.sh("true", why=why) == ""
+    assert why[:2] == ["no such run", "exit code 3"]
+    assert "No such file or directory" in why[2] and len(why) == 3
+
+
+def test_git_works_where_we_send_it_and_not_where_a_hook_came_from(tmp_path, monkeypatch):
+    """git sets GIT_DIR and more for its hooks and for `git rebase --exec`. With them, every git
+    that a check or a test starts would read and change the repository that started us."""
+    for name in ("ours", "other"):
+        common.sh("git", "init", "-b", name, str(tmp_path / name))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "ours/.git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "ours/.git/index"))
+    ask = ("git", "-C", str(tmp_path / "other"), "symbolic-ref", "--short", "HEAD")
+    assert common.sh(*ask) == "ours"
+    common.leave_git()
+    assert common.sh(*ask) == "other"
+    assert "GIT_INDEX_FILE" not in os.environ
+
+
+def test_neither_the_checks_nor_the_tests_keep_what_git_sets_for_a_hook(project, monkeypatch):
+    (project / "unit/test_x.py").write_text(
+        "import os\n\ndef test_x():\n    assert 'GIT_DIR' not in os.environ\n"
+    )
+    monkeypatch.setenv("GIT_DIR", "/nowhere/.git")
+    assert common.passed("tests/unit/test_x.py") == 1  # because of our conftest.py
+    monkeypatch.setattr(checks, "phases", lambda: ["p0"])
+    assert checks.main(["p0", "p1"]) == 64
+    assert "GIT_DIR" not in os.environ
+
+
 def test_the_output_of_tests_that_pass(project):
     (project / "unit/test_x.py").write_text(GOOD)
     assert "seen" in common.pytest("-rP", "tests/unit/test_x.py")
@@ -80,6 +117,15 @@ def test_everything_but_a_pass_is_an_error_with_its_reason(project, text, why):
     (project / "unit/test_x.py").write_text(text)
     with pytest.raises(AssertionError, match=f"^pytest tests/unit/test_x.py: .*{why}"):
         common.pytest("tests/unit/test_x.py")
+
+
+def test_an_exit_code_counts_even_if_the_last_line_sounds_good(project):
+    """pytest prints its last line before the plugins are done."""
+    (project / "unit/test_x.py").write_text(GOOD)
+    with (project / "conftest.py").open("a") as conftest:
+        conftest.write("\n\ndef pytest_unconfigure():\n    raise RuntimeError('not over')\n")
+    with pytest.raises(AssertionError, match="^pytest tests/unit/test_x.py: "):
+        common.passed("tests/unit/test_x.py")
 
 
 def test_settings_of_the_shell_change_nothing(project, monkeypatch):
@@ -193,10 +239,15 @@ def test_a_broken_dissector_is_an_error(tmp_path, monkeypatch, script, why):
     "file", sorted((TESTS.parent / "src/arlp/checks").glob("*.py")), ids=lambda file: file.name
 )
 def test_no_command_of_a_check_can_keep_it_waiting_forever(file):
-    for node in ast.walk(ast.parse(file.read_text())):
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run":
-            limits = {keyword.arg for keyword in node.keywords}
-            assert "timeout" in limits, f"{file.name}:{node.lineno}"
+    without = []
+    for function in ast.parse(file.read_text()).body:
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run":
+                limits = [ast.unparse(k.value) for k in node.keywords if k.arg == "timeout"]
+                if limits in ([], ["None"]):
+                    without.append(getattr(function, "name", f"line {node.lineno}"))
+    # Every phase that `all` starts has a limit for each of its own commands
+    assert without == (["run_all"] if file.name == "__main__.py" else [])
 
 
 HEAD = "a" * 40
@@ -207,17 +258,25 @@ def github(monkeypatch):
     """GitHub's answers. Each question gets the next list of runs, and time passes only in sleep."""
     now = [0.0]
     said = {"ls-remote": f"{HEAD}\trefs/heads/main", "auth": "logged in", "runs": [], "asked": []}
+    said["errors"] = []  # what the next calls of `gh run view` die with
 
-    def sh(*argv):
+    def sh(*argv, failed="", why=None):
         if argv[1] in ("ls-remote", "auth"):
             return said[argv[1]]
         if argv[1:3] == ("run", "list"):
             options = dict(zip(argv[3::2], argv[4::2], strict=True))
+            assert (options["--branch"], options["--workflow"]) == ("main", "ci")
             runs = said["runs"].pop(0) if said["runs"] else []
+            if isinstance(runs, str):
+                why.append(runs)
+                return failed
             commit = options.get("--commit")
             runs = [run for run in runs if commit in (None, run["headSha"])]
             return json.dumps(runs[: int(options["--limit"])])
         said["asked"].append(argv[3])
+        if said["errors"]:
+            why.append(said["errors"].pop(0))
+            return failed
         return json.dumps({"conclusion": "success", "headSha": HEAD, "jobs": []})
 
     monkeypatch.setattr(common, "sh", sh)
@@ -247,6 +306,24 @@ def test_a_pull_request_from_the_main_branch_of_a_fork_hides_nothing(github):
 def test_waiting_for_ci_has_an_end(github):
     with pytest.raises(TimeoutError, match="no finished CI run for aaaaaaa on main after 30 s"):
         common.ci_run(limit=30)
+
+
+def test_github_may_have_a_bad_moment(github):
+    github["runs"] = ["HTTP 502", [run(2)], [run(2)]]
+    github["errors"] = ["HTTP 502: Bad Gateway"]
+    assert common.ci_run()["conclusion"] == "success"
+    assert github["asked"] == ["2", "2"]
+
+
+def test_but_ten_bad_answers_in_a_row_are_believed(github):
+    """And not only after 25 minutes."""
+    bad = [f"no, {number}" for number in range(100)]
+    github["runs"] = [*bad[:9], [run(2, status="queued")], *bad]
+    with pytest.raises(ConnectionError, match="^gh run list: no, 9$"):
+        common.ci_run()
+    github["runs"], github["errors"] = [[run(2)]] * 100, bad
+    with pytest.raises(ConnectionError, match="^gh run view: no, 9$"):
+        common.ci_run()
 
 
 @pytest.mark.parametrize(("silent", "why"), [("ls-remote", "GitHub"), ("auth", "gh auth login")])

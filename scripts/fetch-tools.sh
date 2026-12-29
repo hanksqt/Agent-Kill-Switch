@@ -4,6 +4,9 @@
 # Copied from Agent-Border-Router scripts/fetch-tools.sh, commit 1e014c5. Changed: other tools.
 # Usage: scripts/fetch-tools.sh tla|mcp|keycloak|all
 set -euo pipefail
+# git sets these for its hooks. With them, the repo below would be the one that has started us
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 cd "$(dirname "$0")/.."
 mkdir -p vendor
 

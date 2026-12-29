@@ -24,7 +24,7 @@ A repo that keeps private files out from its first commit, a locked Python envir
 | `tests/unit/checks/test_report.py` | The format and the exit codes of a check, and the comparison with the spec. It also looks whether every phase has a check, a document and all lines that the spec shows, so nobody can leave one out |
 | `tests/unit/checks/test_common.py` | A test that fails, is skipped or is missing never counts as passed |
 | `tests/unit/checks/test_p0.py` | The 18 lines of the preflight check that count, on a good laptop and on one where only that line is wrong |
-| `tests/unit/test_fetch_tools.py` | The download script with a file on this disk: a second run, a damaged file, a wrong checksum |
+| `tests/unit/test_fetch_tools.py` | The download script with small files on this disk, for all three tools: a second run, a damaged file, a wrong checksum. Its pins are compared with Section 5.3 |
 | `docs/phases/README.md`, `phase-00.md` | How far the project is, and this page |
 | `specs/phase-0/plan.md` | The plan this phase was built from |
 
@@ -100,9 +100,15 @@ D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape 
    - `uv sync` and the commands in `p1.py` had no time limit, so a `uv` that waits for a lock kept the check waiting too. A test reads all checks now and wants a limit for every command.
    - `java` was content with version 11, which is enough for TLC but not for Keycloak in Phase 12. `python` said "clean" with packages on top that no lock file knows. Both ask for exactly what the project needs now.
    - Nothing tested that `loopback` can fail, that the Makefile calls `uv` only with `--frozen` or `--locked`, or that one passed and one skipped test are not a pass. When the spec has no lines for a phase, the command says so now and shows no stack trace. And `make` only knows the exit codes 0 and 2, which the spec says now.
-6. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+6. The fourth review found nine more. Two of them were bad:
+   - `git.claude_md` said "not tracked" when `CLAUDE.md` had been in a branch that was merged and then deleted. `git log` leaves out one side of a merge when nothing of it is left at the end, unless it gets `--full-history`. The line also said so when git gave no answer, or when the clone had only the newest commit. Now it says that it does not know.
+   - git sets `GIT_DIR` for its hooks and for `git rebase --exec`. The tests that make small repos would then have worked on the real one. The checks, the tests and the download script forget these variables first.
+   - When GitHub had a bad moment, `ci` ended with a JSON error, or waited 25 minutes and kept the reason to itself. It asks again now, and after ten bad answers in a row it gives up and says what the last one was.
+   - Nothing tested the parts of `fetch-tools.sh` for Keycloak and the MCP server.
+7. After that I stopped waiting for reviewers to find untested lines. A script changed every comparison, condition, constant and argument in the modules of Phases 0 and 1, one at a time, and I looked at each change that no test noticed. About a dozen needed a test, for example the order of the phases once there are ten. What is left is the wording of messages, which the check compares with the spec, and arguments of programs that only the real check starts.
+8. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 
-1. `scripts/fetch-tools.sh mcp` and `keycloak` have never run. Phase 12 needs them.
+1. `scripts/fetch-tools.sh mcp` and `keycloak` have only run with small stand-ins in the tests, never with the real downloads. Phase 12 needs them.
 2. The check was run on one laptop. I don't know what it says on another one.

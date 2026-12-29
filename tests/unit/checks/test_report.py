@@ -134,10 +134,18 @@ def test_all_gives_every_phase_a_process_of_its_own(monkeypatch, capsys, codes, 
         return subprocess.CompletedProcess(argv, left.pop(0))
 
     monkeypatch.setattr(command, "phases", lambda: ["p0", "p1", "p2"])
+    monkeypatch.setattr(command, "leave_git", lambda: None)  # it asks git, and run() is not git
     monkeypatch.setattr(subprocess, "run", run)
     assert command.main(["all"]) == code
     assert started == [[sys.executable, "-m", "arlp.checks", phase] for phase in ("p0", "p1", "p2")]
     assert capsys.readouterr().out.splitlines()[-1] == line
+
+
+def test_phase_10_comes_after_phase_2(tmp_path, monkeypatch):
+    for name in ("p10", "p2", "p0", "report", "common"):
+        (tmp_path / f"{name}.py").touch()
+    monkeypatch.setattr(command, "__file__", str(tmp_path / "__main__.py"))
+    assert command.phases() == ["p0", "p2", "p10"]
 
 
 @pytest.mark.parametrize("argv", [[], ["p99"], ["p0", "p1"], ["../p0"]])

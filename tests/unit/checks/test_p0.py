@@ -79,6 +79,9 @@ LAPTOP = {
     "uv sync --locked --all-extras --check": "",
     f"git -C {p0.SOURCE} cat-file -t 1e014c5": "commit",
     "git check-ignore -v CLAUDE.md": ".gitignore:2:CLAUDE.md\tCLAUDE.md",
+    "git log --all --full-history --oneline -- CLAUDE.md": "",
+    "git ls-files CLAUDE.md": "",
+    "git rev-parse --is-shallow-repository": "false",
     "git check-ignore -v .secrets/x run/x runs/x vendor/x": (
         ".gitignore:3:.secrets/\t.secrets/x\n.gitignore:5:/run/\trun/x\n"
         ".gitignore:6:/runs/\truns/x\n.gitignore:7:/vendor/\tvendor/x"
@@ -120,6 +123,16 @@ def vpn(*networks, **more):
         # strongSwan has a routing table of its own, and only `table all` shows it
         (p0.subnet, "is free", "ip -4", vpn("172.16.0.0/12", table="220"), "route via tun0"),
         (p0.subnet, "is free", "ip -4", '[{"type": "blackhole", "dst": "172.20.0.0/16"}]', "used"),
+        # A network of Docker may have no route on this machine, ipvlan for example
+        (
+            p0.subnet,
+            "is free",
+            "docker network inspect",
+            json.dumps(
+                [*BRIDGES, {"Name": "corp", "IPAM": {"Config": [{"Subnet": "172.20.0.0/16"}]}}]
+            ),
+            "is used by corp",
+        ),
         (p0.subnet, "is free", "ip -4", "", "not known"),
         (p0.subnet, "is free", "docker network ls", "", "not known"),
         (p0.subnet, "is free", "docker network inspect", "", "not known"),
@@ -138,7 +151,12 @@ def vpn(*networks, **more):
             "NOT ignored",
         ),
         (p0.claude_md, "not tracked", "git ls-files CLAUDE.md", "CLAUDE.md", "and TRACKED"),
-        (p0.claude_md, "not tracked", "git log --all --oneline -- CLAUDE.md", "1a x", "TRACKED"),
+        (p0.claude_md, "not tracked", "git log --all --full-history", "1a x", "TRACKED"),
+        (p0.claude_md, "not tracked", "git log --all --full-history", None, "not known whether"),
+        (p0.claude_md, "not tracked", "git ls-files CLAUDE.md", None, "not known whether"),
+        # A clone with --depth 1 has only the newest commit
+        (p0.claude_md, "not tracked", "git rev-parse --is-sh", "true", "not known whether"),
+        (p0.claude_md, "not tracked", "git rev-parse --is-sh", None, "not known whether"),
         (
             p0.private,
             "and vendor/x are",
@@ -154,7 +172,11 @@ def test_one_wrong_answer_fails_its_line(laptop, monkeypatch, check, good, comma
     verdict, line = check()
     assert verdict, line
     assert good in line
-    laptop[next((known for known in laptop if known.startswith(command)), command)] = says
+    command = next((known for known in laptop if known.startswith(command)), command)
+    if says is None:
+        del laptop[command]  # it fails, and that is another thing than an answer with no text
+    else:
+        laptop[command] = says
     verdict, line = check()
     assert not verdict, line
     assert bad in line
@@ -213,10 +235,13 @@ def test_a_laptop_without_a_working_loopback_fails_its_line(monkeypatch, capsys)
 def test_a_small_laptop_or_root_fails_its_line(laptop, monkeypatch):
     monkeypatch.setattr(p0.os, "geteuid", lambda: 0)
     assert p0.tshark() == (False, "4.6.4 with Lua, but the user is root")
+    for version, answer in (("20.0.2", (False, "20, need 21 or newer")), ("21.0.9", (True, "21"))):
+        laptop["java --version"] = f"openjdk {version} 2025-10-21"
+        assert p0.java() == answer
     for count, verdict in ((None, False), (3, False), (4, True)):
         monkeypatch.setattr(p0.os, "cpu_count", lambda count=count: count)
         assert p0.cpus()[0] is verdict
-    for free, verdict in ((4_000_000, False), (6_000_000, True)):
+    for free, verdict in ((5 * 2**20 - 1, False), (5 * 2**20, True)):
         text = f"MemTotal:  12000000 kB\nMemFree: 1 kB\nMemAvailable:  {free} kB\n"
         monkeypatch.setattr(Path, "read_text", lambda _, text=text: text)
         assert p0.memory()[0] is verdict
@@ -227,6 +252,23 @@ def test_a_small_laptop_or_root_fails_its_line(laptop, monkeypatch):
         monkeypatch.setattr(Path, "read_text", lambda _, text=ports: text)
         where = f"ip_local_port_range {ports.replace('\t', ' ').strip()}"
         assert p0.port() == (verdict[0], f"61180 is {verdict[1]} {where}")
+
+
+def test_the_lines_that_only_inform(laptop, tmp_path, monkeypatch):
+    laptop["node --version"] = "v26.15.1"
+    assert p0.node() == (None, "26.15.1, npm MISSING, needed in Phase 12")
+    laptop["npm --version"] = "11.21.3"
+    assert p0.node() == (None, "26.15.1, npm 11.21.3, needed in Phase 12")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for folder in ("skills", "plugins/synced/x/skills"):
+        for name in p0.SKILLS[:-1]:
+            (tmp_path / ".claude" / folder / name).mkdir(parents=True)
+            (tmp_path / ".claude" / folder / name / "SKILL.md").touch()
+    known = "of the skills of Section 0.2 found, missing:"
+    assert p0.skills() == (None, f"{len(p0.SKILLS) - 1} {known} {p0.SKILLS[-1]}")
+    (tmp_path / ".claude/skills" / p0.SKILLS[-1]).mkdir()
+    (tmp_path / ".claude/skills" / p0.SKILLS[-1] / "SKILL.md").touch()
+    assert p0.skills() == (None, f"{len(p0.SKILLS)} {known} none")
 
 
 def test_a_tool_that_differs_from_its_pin_fails_its_line(tmp_path, monkeypatch):
@@ -247,8 +289,20 @@ def test_a_tool_that_differs_from_its_pin_fails_its_line(tmp_path, monkeypatch):
     [
         ("0.14.0", "3.14.11", "", True, "uv 0.14.0, Python 3.14.11, uv sync clean"),
         ("0.14.0", "3.14.11", " --group draft", True, "uv 0.14.0, Python 3.14.11, uv sync clean"),
-        ("0.13.9", "3.14.11", "", False, "uv 0.13.9, Python 3.14.11, uv sync clean"),
-        ("0.14.0", "3.14.10", "", False, "uv 0.14.0, Python 3.14.10, uv sync clean"),
+        (
+            "0.13.9",
+            "3.14.11",
+            "",
+            False,
+            "uv 0.13.9 (need 0.14.0), Python 3.14.11, uv sync clean",
+        ),
+        (
+            "0.14.0",
+            "3.14.10",
+            "",
+            False,
+            "uv 0.14.0, Python 3.14.10 (need 3.14.11), uv sync clean",
+        ),
         # A package too few or too many, a lock file that does not fit, or no answer in a minute
         (
             "0.14.0",
@@ -287,14 +341,34 @@ def repo(tmp_path, monkeypatch):
         subprocess.run(["git", "-C", tmp_path, *argv], check=True, capture_output=True)
 
     def commit(text):
-        name = ("-c", "user.name=t", "-c", "user.email=t@corp.example")
-        git(*name, "commit", "--allow-empty", "-m", text)
+        git("commit", "--allow-empty", "-m", text)
 
     git("init", "-b", "main")
+    git("config", "user.name", "t")
+    git("config", "user.email", "t@corp.example")
     git("remote", "add", "origin", "https://github.com/hanksqt/Agent-Kill-Switch.git")
     commit("first")
     monkeypatch.setattr("arlp.checks.common.ROOT", tmp_path)
     return git, commit
+
+
+def test_a_file_that_a_merged_branch_had_for_a_moment_is_in_the_history(repo, tmp_path):
+    """By itself, git log leaves out one side of a merge if nothing of it is left in the end."""
+    git, commit = repo
+    (tmp_path / ".gitignore").write_text("CLAUDE.md\n")
+    (tmp_path / "CLAUDE.md").write_text("private")
+    git("add", ".gitignore")
+    commit("ignore")
+    assert p0.claude_md() == (True, "CLAUDE.md is ignored and not tracked")
+    git("switch", "-c", "feat/phase-9")
+    git("add", "-f", "CLAUDE.md")
+    commit("work")
+    git("rm", "--cached", "CLAUDE.md")
+    commit("take it out again")
+    git("switch", "main")
+    git("merge", "--no-ff", "feat/phase-9", "-m", "merge")
+    git("branch", "-D", "feat/phase-9")
+    assert p0.claude_md() == (False, "CLAUDE.md is ignored and TRACKED")
 
 
 OURS = "origin is hanksqt/Agent-Kill-Switch"

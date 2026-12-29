@@ -122,7 +122,7 @@ def labs() -> tuple[bool, str]:
 
 def subnet() -> tuple[bool, str]:
     ids = sh("docker", "network", "ls", "-q").split()
-    bridges = ids and sh("docker", "network", "inspect", *ids)
+    bridges = sh("docker", "network", "inspect", *ids)
     # Without `table all`, ip shows only the main table, and some VPNs have one of their own
     reachable = sh("ip", "-4", "-j", "route", "show", "table", "all")
     if not bridges or not reachable:
@@ -133,7 +133,7 @@ def subnet() -> tuple[bool, str]:
             options = net.get("Options") or {}
             bridge = options.get("com.docker.network.bridge.name", f"br-{net['Id'][:12]}")
             networks.pop(f"route via {bridge}", None)
-        networks[net["Name"]] = [c["Subnet"] for c in net["IPAM"]["Config"] or [] if "Subnet" in c]
+        networks[net["Name"]] = [config["Subnet"] for config in net["IPAM"]["Config"] or []]
     users = foreign_users(networks, LAB_SUBNET)
     return not users, f"{LAB_SUBNET} is {'used by ' + ', '.join(users) if users else 'free'}"
 
@@ -194,10 +194,13 @@ def python() -> tuple[bool, str]:
     command = ("uv", "sync", "--locked", "--all-extras", "--check")
     # As after make setup, or with the tools for the draft on top. Any other package is one too many
     clean = any(sh(*command, *more, failed="?") != "?" for more in ((), ("--group", "draft")))
-    detail = f"uv {uv}, Python {version}, uv sync"
+    found = ", ".join(
+        f"{name} {there or 'none'}{'' if there == wanted else f' (need {wanted})'}"
+        for name, there, wanted in (("uv", uv, UV), ("Python", version, PYTHON))
+    )
     return (
         uv == UV and version == PYTHON and clean,
-        f"{detail} clean" if clean else f"{detail} NOT clean, run make setup",
+        f"{found}, uv sync {'clean' if clean else 'NOT clean, run make setup'}",
     )
 
 
@@ -234,13 +237,15 @@ def ignored_by_us(*paths: str) -> set[str]:
 
 def claude_md() -> tuple[bool, str]:
     ignored = bool(ignored_by_us("CLAUDE.md"))
-    tracked = bool(sh("git", "log", "--all", "--oneline", "--", "CLAUDE.md")) or bool(
-        sh("git", "ls-files", "CLAUDE.md")
-    )
-    return ignored and not tracked, (
-        f"CLAUDE.md is {'ignored' if ignored else 'NOT ignored'} "
-        f"and {'TRACKED' if tracked else 'not tracked'}"
-    )
+    says = f"CLAUDE.md is {'ignored' if ignored else 'NOT ignored'}"
+    # Without --full-history, git leaves out one side of a merge if nothing of it is left
+    log = ("git", "log", "--all", "--full-history", "--oneline", "--", "CLAUDE.md")
+    found = {sh(*log, failed="?"), sh("git", "ls-files", "CLAUDE.md", failed="?")}
+    if found - {"", "?"}:
+        return False, f"{says} and TRACKED"
+    if "?" in found or sh("git", "rev-parse", "--is-shallow-repository") != "false":
+        return False, f"{says}, not known whether it was tracked, git does not show all commits"
+    return ignored, f"{says} and not tracked"
 
 
 def private() -> tuple[bool, str]:

@@ -27,13 +27,28 @@ from arlp import ROOT
 LIMIT = 900  # seconds, for one run of pytest, TShark, uv or the linters
 
 
-def sh(*argv: str, failed: str = "") -> str:
-    """Output of a command, or `failed` when it is missing, ends with an error or takes a minute."""
+def sh(*argv: str, failed: str = "", why: list[str] | None = None) -> str:
+    """Output of a command, or `failed` when it is missing, ends with an error or takes a minute.
+    The reason for that is added to `why`."""
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=60, cwd=ROOT)
-    except OSError, subprocess.TimeoutExpired:
-        return failed
-    return done.stdout.strip() if done.returncode == 0 else failed
+    except (OSError, subprocess.TimeoutExpired) as error:
+        reason = str(error)
+    else:
+        if done.returncode == 0:
+            return done.stdout.strip()
+        reason = done.stderr.strip() or f"exit code {done.returncode}"
+    if why is not None:
+        why.append(reason)
+    return failed
+
+
+def leave_git() -> None:
+    """Forgets what git sets for its hooks and for `git rebase --exec`. With GIT_DIR and its
+    friends, every git that we start would work on the repository where this one began, whatever
+    folder we name."""
+    for name in sh("git", "rev-parse", "--local-env-vars").split():
+        os.environ.pop(name, None)
 
 
 def find(pattern: str, text: str) -> str:
@@ -165,20 +180,22 @@ def ci_run(limit: float = 1500) -> dict[str, Any]:
         raise ConnectionError("GitHub does not say which commit main has")
     if not sh("gh", "auth", "status"):
         raise ConnectionError("gh has no login, run gh auth login")
+    find = ("--branch", "main", "--commit", head, "--workflow", "ci", "--limit", "1")
+    why: list[str] = []  # GitHub has bad moments, but not ten of them in a row
     deadline = time.monotonic() + limit
     while time.monotonic() < deadline:
-        runs = json.loads(
-            sh(
-                *("gh", "run", "list", "--branch", "main", "--commit", head, "--workflow", "ci"),
-                *("--limit", "1", "--json", "databaseId,status"),
-            )
-            or "[]"
-        )
+        command = "gh run list"
+        said = sh("gh", "run", "list", *find, "--json", "databaseId,status", why=why)
+        runs = json.loads(said or "[]")
         if runs and runs[0]["status"] == "completed":
-            fields = "conclusion,headSha,jobs"
-            run: dict[str, Any] = json.loads(
-                sh("gh", "run", "view", str(runs[0]["databaseId"]), "--json", fields)
-            )
-            return run
+            command, number = "gh run view", str(runs[0]["databaseId"])
+            said = sh("gh", "run", "view", number, "--json", "conclusion,headSha,jobs", why=why)
+            if said:
+                run: dict[str, Any] = json.loads(said)
+                return run
+        if said:
+            why.clear()
+        if len(why) == 10:
+            raise ConnectionError(f"{command}: {why[-1]}")
         time.sleep(10)
     raise TimeoutError(f"no finished CI run for {head[:7]} on main after {limit:.0f} s")
