@@ -1,0 +1,83 @@
+[project]
+name = "agent-kill-switch"
+version = "0.1.0"
+description = "Stops a compromised AI agent at every gateway, and proves when that is done"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "cryptography==51.0.1",
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
+    "pyjwt==2.15.1",
+    "pyyaml==6.0.5",
+    "starlette==1.11.2",
+    "typer==0.29.5",
+    "uvicorn==0.58.0",
+]
+
+[project.optional-dependencies]
+lab = [
+    "a2a-sdk[http-server]==1.4.1",
+    "anthropic==2.25.0",
+    "mcp==2.4.1",
+]
+
+[project.scripts]
+arlp = "arlp.cli:app"
+
+[dependency-groups]
+dev = [
+    "hypothesis==6.179.0",
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-timeout==2.4.0",
+    "ruff==0.17.8",
+    "types-pyyaml==6.0.12.20261223",
+]
+draft = ["xml2rfc==3.35.0"]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+exclude-newer = "2026-12-26T00:00:00Z"
+
+[tool.uv.build-backend]
+module-name = "arlp"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+asyncio_mode = "auto"
+timeout = 60
+filterwarnings = ["error"]
+addopts = "-m 'unit or simulation' --strict-markers --import-mode=importlib"
+markers = [
+    "unit: fast, needs nothing outside the repo",
+    "simulation: the real core in random histories and directed scenes, virtual time",
+    "dissector: needs tshark",
+    "local: child processes on loopback",
+    "lab: needs Docker and containerlab",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# The checks, the lab, the scripts and the tests start fixed tools by name, never anything from outside.
+"src/arlp/checks/**" = ["S603", "S607"]
+"src/arlp/lab/**" = ["S603", "S607"]
+"scripts/**" = ["S603", "S607"]
+"tests/**" = ["S101", "S603", "S607"]
+
+[tool.mypy]
+strict = true
+files = ["src/arlp"]
