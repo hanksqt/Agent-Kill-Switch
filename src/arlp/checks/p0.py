@@ -57,7 +57,8 @@ def routes(text: str) -> dict[str, list[str]]:
     """Which networks lie behind each device, from the JSON of `ip route`."""
     found: dict[str, list[str]] = {}
     for route in json.loads(text):
-        if route["dst"] != "default":
+        # Some VPNs split their default route in two, to get in front of the one that is there
+        if route["dst"] != "default" and ipaddress.ip_network(route["dst"]).prefixlen > 1:
             found.setdefault(f"route via {route.get('dev', 'no device')}", []).append(route["dst"])
     return found
 

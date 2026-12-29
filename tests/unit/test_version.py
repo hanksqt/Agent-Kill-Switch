@@ -1,10 +1,15 @@
-"""In the containers there is only the source and no installed package to ask for its version."""
+"""The versions and settings of the project are the ones in Sections 5.3, 5.4 and 7.8.
+
+The version of the project itself is a constant, because in the containers there is only the source
+and no installed package to ask.
+"""
 
 import re
 import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 from arlp import VERSION
 from arlp.checks import p0
@@ -68,3 +73,49 @@ def test_every_action_is_the_commit_of_the_spec():
     text = (ROOT / "PROJECT_SPEC.md").read_text()
     for name, commit, version in used:
         assert f"| {name} | {version}, `{commit}` |" in text
+
+
+def settings(row):
+    """What a row of the table in Section 5.4 says in the form `name = value`, and its text."""
+    text = (ROOT / "PROJECT_SPEC.md").read_text()
+    table = text[text.index("### 5.4 ") : text.index("### 5.5 ")]
+    [cell] = re.findall(rf"^\| {row} \| (.+) \|$", table, re.M)
+    return tomllib.loads("\n".join(re.findall(r"`(\w[\w-]* = [^`]+)`", cell))), cell
+
+
+def test_pytest_runs_as_the_spec_says():
+    """Without one of these a test could be left out, hang or hide a warning."""
+    wanted, cell = settings("pytest")
+    used = dict(PROJECT["tool"]["pytest"]["ini_options"])
+    markers = [text.partition(":")[0] for text in used.pop("markers")]
+    assert len(wanted) == 7
+    assert used == wanted
+    assert markers == re.findall(r"`(\w+)`", cell.partition("markers ")[2])
+
+
+def test_ruff_and_mypy_look_at_everything_that_the_spec_says():
+    wanted, cell = settings("ruff")
+    ruff = dict(PROJECT["tool"]["ruff"])
+    lint = ruff.pop("lint")
+    assert ruff == wanted
+    assert ", ".join(lint["select"]) == re.search(r"rules ([\w, ]+), with", cell)[1]
+    assert set(lint) == {"select", "per-file-ignores"}
+    assert lint["per-file-ignores"] == {
+        "src/arlp/checks/**": ["S603", "S607"],
+        "src/arlp/lab/**": ["S603", "S607"],
+        "scripts/**": ["S603", "S607"],
+        "tests/**": ["S101", "S603", "S607"],
+    }
+    assert PROJECT["tool"]["mypy"] == settings("mypy")[0] | {"files": ["src/arlp"]}
+
+
+def test_every_job_does_what_the_spec_says():
+    text = (ROOT / "PROJECT_SPEC.md").read_text().partition("### 7.8 GitHub Actions")[2]
+    if not (ROOT / "src/arlp/guard.py").exists():  # Phase 6 builds it
+        text = text.replace("import arlp.cli, arlp.guard;", "import arlp.cli;")
+    wanted, used = yaml.safe_load(text.split("```yaml")[1].split("```")[0]), yaml.safe_load(CI)
+    jobs = used.pop("jobs")
+    assert {"unit", "product"} <= set(jobs)
+    assert jobs == {name: wanted["jobs"][name] for name in jobs}
+    del wanted["jobs"]
+    assert used == wanted

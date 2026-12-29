@@ -4,7 +4,9 @@ Copied from Agent-Border-Router tests/unit/test_p0.py, commit 1e014c5. Changed: 
 everything behind the TShark versions is new.
 """
 
+import ipaddress
 import json
+import os
 import re
 import socket
 import subprocess
@@ -182,6 +184,17 @@ def test_one_wrong_answer_fails_its_line(laptop, monkeypatch, check, good, comma
     assert bad in line
 
 
+def test_a_default_route_in_two_halves_is_a_default_route(laptop):
+    """This is how OpenVPN gets in front of the one that is there."""
+    everything = ipaddress.ip_network("0.0.0.0/0")
+    halves = [route for half in everything.subnets() for route in json.loads(vpn(str(half)))]
+    laptop["ip -4 -j route show table all"] = json.dumps(halves)
+    assert p0.subnet() == (True, f"{SUBNET} is free")
+    halves += json.loads(vpn("172.16.0.0/12"))
+    laptop["ip -4 -j route show table all"] = json.dumps(halves)
+    assert p0.subnet() == (False, f"{SUBNET} is used by route via tun0")
+
+
 @pytest.mark.parametrize(
     ("more", "device"),
     [
@@ -322,6 +335,37 @@ def test_the_python_line(laptop, monkeypatch, uv, version, group, verdict, line)
         laptop[clean + group] = ""
     monkeypatch.setattr(p0.platform, "python_version", lambda: version)
     assert p0.python() == (verdict, line)
+
+
+@pytest.mark.parametrize(
+    ("target", "commands"),
+    [
+        ("setup", ["uv sync --locked --all-extras"]),
+        ("tools", ["scripts/fetch-tools.sh all"]),
+        ("tools-tla", ["scripts/fetch-tools.sh tla"]),
+        ("tools-mcp", ["scripts/fetch-tools.sh mcp"]),
+        ("tools-keycloak", ["scripts/fetch-tools.sh keycloak"]),
+        (
+            "lint",
+            [f"uv run --frozen {tool}" for tool in ("ruff check", "ruff format --check", "mypy")],
+        ),
+        ("test", ["uv run --frozen pytest -q"]),
+        ("check-p7", ["uv run --frozen python -m arlp.checks p7"]),
+        ("check-all", ["uv run --frozen python -m arlp.checks all"]),
+    ],
+)
+def test_a_target_does_all_that_section_5_5_says(target, commands):
+    """`make check-p1` and CI only see that `make lint` was content, not what it looked at."""
+    env = {name: value for name, value in os.environ.items() if name[:4] != "MAKE"}
+    done = subprocess.run(
+        ["make", "-n", "--no-print-directory", target, "UV=uv"],
+        cwd=p0.ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.splitlines() == commands
 
 
 def test_no_target_of_the_makefile_writes_a_new_lock_file():

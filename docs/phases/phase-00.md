@@ -28,7 +28,7 @@ A repo that keeps private files out from its first commit, a locked Python envir
 | `docs/phases/README.md`, `phase-00.md` | How far the project is, and this page |
 | `specs/phase-0/plan.md` | The plan this phase was built from |
 
-The check harness, the preflight check, their tests, the Makefile and the download script come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top, and what changed.
+The check harness, the preflight check, `test_report.py`, `test_p0.py`, the Makefile and the download script come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top, and what changed. `test_common.py` and `test_fetch_tools.py` are new.
 
 ## Run it
 
@@ -47,7 +47,7 @@ make check-p0
 
 ```
 PASS machine.cpus: 8 logical CPUs (need >= 4)
-PASS machine.memory: 11.7 GiB, 11.0 GiB available (need >= 5)
+PASS machine.memory: 11.7 GiB, 10.9 GiB available (need >= 5)
 PASS kernel: 6.18.58.1-microsoft-standard-WSL2 with sch_netem
 PASS docker: 29.10.2, native engine
 PASS containerlab: 0.83.0, user in clab_admins
@@ -67,6 +67,12 @@ PASS git.private: .secrets/x, run/x, runs/x and vendor/x are ignored
 INFO node: 26.15.1, npm 11.21.3, needed in Phase 12
 INFO skills: 20 of the skills of Section 0.2 found, missing: dataviz
 check-p0: PASS (18/18)
+```
+
+`make check-all` runs the checks of both phases that exist, and ends with:
+
+```
+check-all: PASS (p0 to p1)
 ```
 
 ## Decisions
@@ -106,7 +112,11 @@ D31 to D36, D42 and D51 in [decisions.md](../decisions.md). The ones that shape 
    - When GitHub had a bad moment, `ci` ended with a JSON error, or waited 25 minutes and kept the reason to itself. It asks again now, and after ten bad answers in a row it gives up and says what the last one was.
    - Nothing tested the parts of `fetch-tools.sh` for Keycloak and the MCP server.
 7. After that I stopped waiting for reviewers to find untested lines. A script changed every comparison, condition, constant and argument in the modules of Phases 0 and 1, one at a time, and I looked at each change that no test noticed. About a dozen needed a test, for example the order of the phases once there are ten. What is left is the wording of messages, which the check compares with the spec, and arguments of programs that only the real check starts.
-8. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+8. The fifth review found five:
+   - Nobody would have noticed a `make lint` without mypy, a `make test` with a single file, or a `pyproject.toml` that ignores warnings. The checks only see that the command was content. Tests now compare the targets with Section 5.5, the settings with Section 5.4, and the CI jobs with Section 7.8.
+   - `subnet` failed next to a VPN that writes its default route as two halves, which OpenVPN does. The halves count as a default route now.
+   - This page left out `make check-all` and said that two new test files were copied, and the README did not mention Agent-Border-Router.
+9. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
 
 ## Not proven
 
