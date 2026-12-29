@@ -1,6 +1,7 @@
 """Files with one JSON object per line."""
 
 import os
+import resource
 import stat
 
 import pytest
@@ -46,8 +47,20 @@ def test_the_disk_confirms_only_when_asked(tmp_path, monkeypatch, wanted):
     assert len(synced) == wanted
 
 
-def test_a_disk_that_takes_only_a_part_is_an_error(tmp_path):
+def test_a_full_disk_is_an_error(tmp_path):
     full = tmp_path / "full"
     full.symlink_to("/dev/full")
     with pytest.raises(OSError, match="No space left on device"):
         jsonl.write(full, [{"jti": "a"}])
+
+
+def test_a_disk_that_takes_only_a_part_of_a_line_is_an_error_too(tmp_path):
+    file = tmp_path / "signals.jsonl"
+    before = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (10, before[1]))
+    try:
+        with pytest.raises(OSError, match="No space left on device"):
+            jsonl.write(file, [{"jti": "a long one"}])
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, before)
+    assert file.stat().st_size == 10
