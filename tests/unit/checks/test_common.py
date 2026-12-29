@@ -189,7 +189,7 @@ HEAD = "a" * 40
 
 @pytest.fixture
 def github(monkeypatch):
-    """GitHub's answers. A list of runs is used up one by one, and time passes only in sleep."""
+    """GitHub's answers. Each question gets the next list of runs, and time passes only in sleep."""
     now = [0.0]
     said = {"ls-remote": f"{HEAD}\trefs/heads/main", "auth": "logged in", "runs": [], "asked": []}
 
@@ -197,7 +197,11 @@ def github(monkeypatch):
         if argv[1] in ("ls-remote", "auth"):
             return said[argv[1]]
         if argv[1:3] == ("run", "list"):
-            return json.dumps([said["runs"].pop(0)] if said["runs"] else [])
+            options = dict(zip(argv[3::2], argv[4::2], strict=True))
+            runs = said["runs"].pop(0) if said["runs"] else []
+            commit = options.get("--commit")
+            runs = [run for run in runs if commit in (None, run["headSha"])]
+            return json.dumps(runs[: int(options["--limit"])])
         said["asked"].append(argv[3])
         return json.dumps({"conclusion": "success", "headSha": HEAD, "jobs": []})
 
@@ -212,9 +216,17 @@ def run(number, commit=HEAD, status="completed"):
 
 
 def test_only_the_finished_run_of_the_newest_commit_counts(github):
-    github["runs"] = [run(1, "b" * 40), run(2, status="in_progress"), run(2)]
+    before = run(1, "b" * 40)
+    github["runs"] = [[before], [run(2, status="in_progress"), before], [run(2), before]]
     assert common.ci_run()["conclusion"] == "success"
     assert (github["asked"], github["runs"]) == (["2"], [])
+
+
+def test_a_pull_request_from_the_main_branch_of_a_fork_hides_nothing(github):
+    """GitHub lists it under our main too, and it is newer than our run."""
+    github["runs"] = [[run(3, "c" * 40), run(2)]]
+    assert common.ci_run()["conclusion"] == "success"
+    assert github["asked"] == ["2"]
 
 
 def test_waiting_for_ci_has_an_end(github):

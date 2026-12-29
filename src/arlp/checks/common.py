@@ -168,12 +168,12 @@ def ci_run(limit: float = 1500) -> dict[str, Any]:
     while time.monotonic() < deadline:
         runs = json.loads(
             sh(
-                *("gh", "run", "list", "--branch", "main", "--workflow", "ci", "--limit", "1"),
-                *("--json", "databaseId,headSha,status"),
+                *("gh", "run", "list", "--branch", "main", "--commit", head, "--workflow", "ci"),
+                *("--limit", "1", "--json", "databaseId,status"),
             )
             or "[]"
         )
-        if runs and runs[0]["headSha"] == head and runs[0]["status"] == "completed":
+        if runs and runs[0]["status"] == "completed":
             fields = "conclusion,headSha,jobs"
             run: dict[str, Any] = json.loads(
                 sh("gh", "run", "view", str(runs[0]["databaseId"]), "--json", fields)
