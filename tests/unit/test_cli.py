@@ -1,6 +1,7 @@
 """The commands an operator types (Section 4.12). Every phase adds its own."""
 
 import base64
+import os
 import subprocess
 import sys
 
@@ -48,6 +49,11 @@ def test_without_a_command_there_is_help(arlp):
 
 
 def test_the_same_command_as_a_module():
-    done = subprocess.run([sys.executable, "-m", "arlp", "--help"], capture_output=True, text=True)
+    done = subprocess.run(
+        [sys.executable, "-m", "arlp", "--help"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "TERM": "dumb"},  # typer colors its help in GitHub Actions
+    )
     assert done.returncode == 0
     assert "Usage: arlp " in done.stdout

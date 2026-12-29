@@ -48,7 +48,7 @@ def layers() -> tuple[bool, str]:
 def product() -> tuple[bool, str]:
     """What somebody gets who wants the gateway and not the lab."""
     with tempfile.TemporaryDirectory() as folder:
-        env = {**os.environ, "UV_PROJECT_ENVIRONMENT": f"{folder}/venv"}
+        env = {**os.environ, "UV_PROJECT_ENVIRONMENT": f"{folder}/venv", "TERM": "dumb"}
         env.pop("VIRTUAL_ENV", None)
         find_mcp = "import arlp.cli, importlib.util as u; print(u.find_spec('mcp'))"
         for argv, wanted in (
