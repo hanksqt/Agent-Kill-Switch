@@ -58,6 +58,7 @@ def test_the_id_of_an_entry_is_read_and_written():
         "soc1.corp.example/010/8a4ddf08",
         "soc1.corp.example/10/8A4DDF08",
         "soc1.corp.example/10/8a4ddf0",
+        "soc1.corp.example/10/8a4ddf080",
         "SOC1.corp.example/10/8a4ddf08",
     ],
 )

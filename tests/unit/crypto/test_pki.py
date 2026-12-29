@@ -80,7 +80,9 @@ def custom_leaf(ca, folder, names, *, skip=()):
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
     )
     if names:
-        alternatives = x509.SubjectAlternativeName([x509.DNSName(name) for name in names])
+        alternatives = x509.SubjectAlternativeName(
+            [name if isinstance(name, x509.GeneralName) else x509.DNSName(name) for name in names]
+        )
         builder = builder.add_extension(alternatives, critical=False)
     if "authority" not in skip:
         builder = builder.add_extension(
@@ -181,6 +183,7 @@ def test_a_certificate_that_only_strict_checks_refuse_is_refused_on_both_sides(l
         (["gw1.corp.example", "gw2.corp.example"], None),
         (["*.corp.example"], None),
         (["GW1.corp.example"], None),
+        ([x509.UniformResourceIdentifier("gw3.corp.example")], None),  # another kind of name
     ],
 )
 def test_only_one_dns_name_in_lower_case_identifies_somebody(tmp_path, names, found):

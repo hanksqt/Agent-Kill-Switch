@@ -42,6 +42,17 @@ def test_a_line_that_broke_off_costs_only_itself(tmp_path):
     assert list(jsonl.read(file)) == [{"jti": "a"}, {"jti": "c"}]
 
 
+def test_a_line_that_was_confirmed_survives_what_a_power_cut_leaves_behind_it(tmp_path):
+    """The next write had made the file longer, but its octets never reached the disk."""
+    file = tmp_path / "signals.jsonl"
+    jsonl.write(file, [{"jti": "a"}], fsync=True)
+    with file.open("ab") as stream:
+        stream.write(bytes(14))
+    assert list(jsonl.read(file)) == [{"jti": "a"}]
+    jsonl.write(file, [{"jti": "c"}])
+    assert list(jsonl.read(file)) == [{"jti": "a"}, {"jti": "c"}]
+
+
 def test_others_cannot_read_the_file(tmp_path):
     old = os.umask(0)
     try:
@@ -53,10 +64,12 @@ def test_others_cannot_read_the_file(tmp_path):
 
 @pytest.mark.parametrize("wanted", [False, True])
 def test_the_disk_confirms_only_when_asked(tmp_path, monkeypatch, wanted):
+    """First the file, then the folder with its name. Without it, a new file could be gone."""
     synced = []
-    monkeypatch.setattr(os, "fsync", synced.append)
-    jsonl.write(tmp_path / "signals.jsonl", [1], fsync=wanted)
-    assert len(synced) == wanted
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(os.readlink(f"/proc/self/fd/{fd}")))
+    file = tmp_path.resolve() / "signals.jsonl"
+    jsonl.write(file, [1], fsync=wanted)
+    assert synced == ([str(file), str(file.parent)] if wanted else [])
 
 
 @pytest.mark.parametrize(

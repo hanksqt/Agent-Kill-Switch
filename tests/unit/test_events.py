@@ -7,6 +7,7 @@ the fields.
 import errno
 import io
 import json
+import time
 
 from arlp.events import EventLog
 
@@ -25,6 +26,13 @@ def test_every_event_is_one_json_object_per_line_with_time_node_and_name():
         "ms": 12,
     }
     assert json.loads(second)["why"] == "line\nbreak \u00e9"
+
+
+def test_the_time_is_the_time_of_day():
+    stream = io.StringIO()
+    before = time.time()
+    EventLog("gw1.corp.example", stream).write("open")
+    assert before - 0.001 <= json.loads(stream.getvalue())["t"] <= time.time() + 0.001
 
 
 def test_an_event_is_in_the_file_as_soon_as_it_is_written(tmp_path):

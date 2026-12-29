@@ -1852,7 +1852,8 @@ Agent-Kill-Switch/
                              phase-NN.md: what a phase adds, how to run it, its gate, its problems
     img/                     every diagram and chart as SVG, readable in light and dark mode
 
-  results/                   the records behind REPORT.md, committed: README.md, <scenario>/<time>-<backend>.json
+  results/                   the records behind REPORT.md, committed: README.md
+    <scenario>/              <time>-<backend>.json, one for each run
   scripts/
     fetch-tools.sh           tla2tools, Keycloak, the conformance server, with checksums
     planted-bugs.py          Section 7.3

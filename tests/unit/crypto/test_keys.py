@@ -1,4 +1,8 @@
-"""Ed25519 keys and the files they are in."""
+"""Ed25519 keys and the files they are in.
+
+Copied from Agent-Border-Router tests/unit/test_keys.py, commit 1e014c5. Changed: there are no key
+IDs and no store of keys here, and the tests of public keys and of a full disk are new.
+"""
 
 import base64
 import os

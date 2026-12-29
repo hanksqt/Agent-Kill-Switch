@@ -89,7 +89,7 @@ LAPTOP = {
 def laptop(monkeypatch):
     """What the commands of a good laptop say. A command that is not in it is missing or fails."""
     said = dict(LAPTOP)
-    monkeypatch.setattr(p0, "sh", lambda *argv: said.get(" ".join(argv), ""))
+    monkeypatch.setattr(p0, "sh", lambda *argv, failed="": said.get(" ".join(argv), failed))
     return said
 
 
@@ -169,8 +169,8 @@ def test_our_own_bridge_is_no_foreign_route_but_a_vpn_next_to_it_is(laptop, more
 def test_without_docker_nobody_knows_whether_another_lab_runs(laptop):
     laptop['docker ps --format {{.Label "containerlab"}}'] = ""
     assert p0.labs() == (True, "no other containerlab lab is running")  # no container at all
-    laptop["docker version --format {{.Server.Version}}"] = ""
-    assert p0.labs() == (False, "not known, no Docker server answers")
+    del laptop['docker ps --format {{.Label "containerlab"}}']
+    assert p0.labs() == (False, "not known, docker ps gives no answer")
 
 
 def test_the_loopback_line_needs_a_real_connection(monkeypatch):

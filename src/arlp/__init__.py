@@ -1,4 +1,8 @@
-"""Agent-Kill-Switch: gateways and issuers that speak ARLP."""
+"""Agent-Kill-Switch: gateways and issuers that speak ARLP.
+
+Copied from Agent-Border-Router src/abr/__init__.py, commit 1e014c5. Changed: names, and without
+the folder of the runs.
+"""
 
 import os
 from pathlib import Path

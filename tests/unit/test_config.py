@@ -309,6 +309,22 @@ def test_a_transmitter_needs_one_way_to_its_keys_and_known_subjects(read, change
         read({"signals": [broken]}, ISSUER)
 
 
+@pytest.mark.parametrize(
+    ("subjects", "place"),
+    [
+        ("agent", "signals.0.subjects.agents: Input should be 'agents'"),
+        (["agents"], "signals.0.subjects.agents: Input should be 'agents'"),
+        ({"with space": "triage"}, "signals.0.subjects.map.with space.[key]: String should"),
+        ({"u-1": ""}, "signals.0.subjects.map.u-1: String should"),
+    ],
+)
+def test_wrong_subjects_are_one_problem(read, subjects, place):
+    with pytest.raises(ValueError) as error:
+        read({"signals": [SOAR | {"subjects": subjects}]}, ISSUER)
+    [line] = problems(error)
+    assert line.startswith(place)
+
+
 @pytest.mark.parametrize("reader", ["SOAR.corp.example", "", 5])
 def test_a_reader_is_the_name_of_a_node(read, reader):
     with pytest.raises(ValueError, match=r"readers\.0"):
@@ -410,10 +426,30 @@ def test_all_problems_come_in_one_message(read):
 )
 def test_a_key_that_is_there_twice_does_not_replace_the_first_one(folder, again, says):
     (folder / "arlp.yaml").write_text(GATEWAY.replace("DIR", str(folder)) + again)
-    with pytest.raises(
-        ValueError, match=rf"arlp\.yaml:\n  the key '{says}' is there twice\n.*line 10"
-    ):
+    with pytest.raises(ValueError) as error:
         load(folder / "arlp.yaml", GatewayConfig)
+    assert problems(error) == [f"line 10: the key '{says}' is there twice"]
+
+
+def test_keys_that_are_there_twice_hide_no_other_problem(folder):
+    text = GATEWAY.replace("DIR", str(folder)).replace("arlp: {", "arlp: {port: 5, port: 0, ")
+    file = folder / "arlp.yaml"
+    file.write_text(f"{text}neighbors: {{}}\ncolor: red\n")
+    with pytest.raises(ValueError) as error:
+        load(file, GatewayConfig)
+    assert problems(error) == [
+        "line 4: the key 'port' is there twice",
+        "line 10: the key 'neighbors' is there twice",
+        "arlp.port: Input should be greater than or equal to 1",
+        "color: Extra inputs are not permitted",
+    ]
+    file.write_text(f"{text}color: [\n")  # from here on nobody can say what the file means
+    with pytest.raises(ValueError) as error:
+        load(file, GatewayConfig)
+    assert problems(error)[:2] == [
+        "line 4: the key 'port' is there twice",
+        "cannot be read as YAML: while parsing a flow node",
+    ]
 
 
 def test_a_key_that_replaces_a_merged_one_is_not_there_twice(folder):
@@ -429,6 +465,7 @@ def test_a_key_that_replaces_a_merged_one_is_not_there_twice(folder):
     [
         *("", "- gw1", "name", "a: [", "\t", "name: \x00"),
         *("name: 2026-13-45", "name: !!int abc", "[" * 20_000, "{[a]: b}"),
+        *("name: !!int ''", "name: !!bool maybe", "name: !!timestamp soon"),
     ],
 )
 def test_a_file_that_is_no_configuration_at_all(tmp_path, content):

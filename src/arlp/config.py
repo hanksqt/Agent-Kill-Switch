@@ -22,9 +22,11 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
+    Discriminator,
     Field,
     FilePath,
     PlainValidator,
+    Tag,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -40,17 +42,28 @@ ARLP_PORT = 61180
 
 def load[T: Section](file: Path, kind: type[T]) -> T:
     """Raises OSError if it cannot be read, and ValueError with a line for each problem."""
+    problems: list[str] = []
     try:
-        return kind.model_validate(yaml.load(file.read_text(), _Loader))  # noqa: S506, a safe one
+        loader = _Loader(file.read_text())
+        problems = loader.twice
+        config = kind.model_validate(loader.get_single_data())
+    except OSError:
+        raise
     except ValidationError as error:
-        problems = _problems(error)
-    except (yaml.YAMLError, ValueError, RecursionError) as error:
-        problems = [str(error)]
-    raise ValueError("\n  ".join([f"{file}:", *problems]))
+        problems += _problems(error)
+    except Exception as error:  # PyYAML has many of them, for example an IndexError for !!int ''
+        problems.append(f"cannot be read as YAML: {error}")
+    if problems:
+        raise ValueError("\n  ".join([f"{file}:", *problems]))
+    return config
 
 
 class _Loader(yaml.SafeLoader):
-    """Refuses a key that is there twice, because the second one would replace the first."""
+    """Notes every key that is there twice, because the second one replaces the first."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.twice: list[str] = []
 
     def compose_mapping_node(self, anchor: Any) -> yaml.MappingNode:
         node = super().compose_mapping_node(anchor)
@@ -58,8 +71,8 @@ class _Loader(yaml.SafeLoader):
         for key, _ in node.value:
             if isinstance(key, yaml.ScalarNode):
                 if key.value in seen:
-                    why = f"the key {key.value!r} is there twice"
-                    raise yaml.composer.ComposerError(None, None, why, key.start_mark)
+                    line = key.start_mark.line + 1
+                    self.twice.append(f"line {line}: the key {key.value!r} is there twice")
                 seen.add(key.value)
         return node
 
@@ -104,6 +117,11 @@ type Claim = Annotated[str, Field(pattern=r"^[!-~]{1,255}$")]  # compared octet 
 type HttpsUrl = Annotated[str, AfterValidator(_https_url)]
 type MetadataUrl = Annotated[str, AfterValidator(_metadata_url)]
 type RouteName = Annotated[str, Field(pattern=r"^[a-z0-9-]+(/[a-z0-9-]+)*$")]
+# With the discriminator, a wrong value is one problem and not one for each side of the choice
+type Subjects = Annotated[
+    Annotated[Literal["agents"], Tag("agents")] | Annotated[dict[Claim, Claim], Tag("map")],
+    Discriminator(lambda value: "map" if isinstance(value, dict) else "agents"),
+]
 
 
 @contextmanager
@@ -186,7 +204,7 @@ class Transmitter(Section):
     audience: Claim  # also when the transmitter has picked it
     key: PublicKey | None = None
     metadata: MetadataUrl | None = Field(default=None, validate_default=True)  # leads to the keys
-    subjects: Literal["agents"] | dict[Claim, Claim]  # or a map from their IDs to agents
+    subjects: Subjects  # the names of agents, or a map from other IDs to them
 
     @field_validator("metadata")
     @classmethod

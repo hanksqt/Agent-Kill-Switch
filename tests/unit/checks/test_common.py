@@ -36,6 +36,9 @@ def test_a_command_that_is_missing_or_fails_says_nothing():
     assert common.sh("echo", "yes") == "yes"
     assert common.sh("sh", "-c", "echo no; exit 1") == ""
     assert common.sh("no-such-command") == ""
+    assert common.sh("true", failed="?") == ""  # it had nothing to say, which is an answer
+    assert common.sh("false", failed="?") == "?"
+    assert common.sh("no-such-command", failed="?") == "?"
 
 
 def test_a_command_that_nobody_may_look_for_or_that_hangs_says_nothing_too(tmp_path, monkeypatch):

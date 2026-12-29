@@ -11,7 +11,7 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `src/arlp/names.py` | Checks the name of a node, and reads and writes the ID of an entry like `soc1.corp.example/10/8a4ddf08` |
 | `src/arlp/clock.py` | The time of day, the clock that nobody can set, and whether somebody has set the first one since the start |
 | `src/arlp/events.py` | The event log, one JSON object per line. A full disk loses events, but never ends a session or a call |
-| `src/arlp/jsonl.py` | Adds lines to a file and reads the whole ones back. With `fsync` when a line has to survive a power cut |
+| `src/arlp/jsonl.py` | Adds lines to a file and reads the whole ones back. With `fsync` when a line has to survive a power cut, and then the folder is synced too, because the name of a new file is in there |
 | `src/arlp/config.py` | The YAML files of gateways and issuers. Unknown keys and keys that are there twice are errors, and one message has all problems of a file |
 | `src/arlp/cli.py`, `__main__.py` | The command `arlp`, for now only with `arlp key new FILE` |
 | `src/arlp/py.typed` | Tells mypy that this package has types |
@@ -30,6 +30,8 @@ The small parts that everything later stands on: names, clocks, the event log, c
 | `docs/README.md` | Which document answers which question |
 | `docs/decisions.md` | D1 to D30 from the plan, and everything I decide while building |
 | `specs/phase-1/plan.md` | The plan this phase was built from |
+| `pyproject.toml` | New: `README.md` is the description of the package |
+| `PROJECT_SPEC.md` | Corrected where the plan was wrong or said less than the code needs: Sections 3.2, 3.22, 4.11, 5.1, 5.2, 5.5, 5.6 and this phase. The reasons are in `docs/decisions.md` |
 
 `events.py`, `jsonl.py`, `crypto/keys.py`, `crypto/pki.py`, parts of `config.py`, and the checks come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top.
 
@@ -65,7 +67,7 @@ check-p1: PASS (11/11)
 
 ## Decisions
 
-D37 to D41 and D43 to D47 in [decisions.md](../decisions.md). Two of them are stricter than the plan was: a name whose last part has no letter is refused, because it could be an IP address, and a certificate for `*.corp.example` identifies nobody.
+D37 to D41 and D43 to D47 in [decisions.md](../decisions.md). Four of them are stricter than the plan was. A name whose last part has no letter is refused, because it could be an IP address. A certificate for `*.corp.example` identifies nobody. The core may import a short list of modules and nothing else, and the audience of a transmitter always has to be in the configuration.
 
 What comes later on purpose: the job `product` in `ci.yml` will also import `arlp.guard` when Phase 6 has built it, and `arlp.config` gets a function for JSON in Phase 5, when the admin API needs it.
 
@@ -79,6 +81,10 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
    - `test_layers.py` counted the dots of a relative import wrong in an `__init__.py`, so `from ..http import listener` in `arlp.wire` went through.
    - `corp.1-2` counted as the name of a node.
 4. Most of the others were about what an operator sees. A second block `neighbors` in a configuration replaced the first one without a word. A TLS key with a password made the program stop and ask for it, which nobody would see in a container. And a check of two keys was skipped when something else was wrong, so the problems came one after the other. All of them have a test that failed before the fix.
+5. The second review found eight more. The worst one was my own fix from the first round: a key that is there twice was refused, but the message then hid every other problem of the file. The others:
+   - A line that `fsync` had confirmed could be spoiled by the next one, because its line break only came with that next line. After a power cut the two could have become one line that nobody can read. Every line has a line break on both sides now.
+   - `test_structure.py` did not know the folders below `results/`, so Phase 9 could not have committed its records.
+   - The reviewer broke 154 lines and 29 changes went unnoticed. The ones that weaken a rule of the spec have a test now, for example that only a DNS name in a certificate counts and no URI, and that an empty test file is not a test.
 
 ## Not proven
 

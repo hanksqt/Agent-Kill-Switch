@@ -26,13 +26,13 @@ from arlp import ROOT
 LIMIT = 900  # seconds, for one run of pytest or TShark
 
 
-def sh(*argv: str) -> str:
-    """Output of a command, or an empty string when it is missing, fails or takes a minute."""
+def sh(*argv: str, failed: str = "") -> str:
+    """Output of a command, or `failed` when it is missing, ends with an error or takes a minute."""
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=60, cwd=ROOT)
     except OSError, subprocess.TimeoutExpired:
-        return ""
-    return done.stdout.strip() if done.returncode == 0 else ""
+        return failed
+    return done.stdout.strip() if done.returncode == 0 else failed
 
 
 def find(pattern: str, text: str) -> str:

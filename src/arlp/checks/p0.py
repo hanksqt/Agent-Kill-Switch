@@ -112,9 +112,9 @@ def containerlab() -> tuple[bool, str]:
 
 
 def labs() -> tuple[bool, str]:
-    running = sh("docker", "ps", "--format", '{{.Label "containerlab"}}')
-    if not running and not sh("docker", "version", "--format", "{{.Server.Version}}"):
-        return False, "not known, no Docker server answers"
+    running = sh("docker", "ps", "--format", '{{.Label "containerlab"}}', failed="?")
+    if running == "?":
+        return False, "not known, docker ps gives no answer"
     names = other_labs(running.splitlines())
     if names:
         return False, f"stop these from their own repos first: {' '.join(names)}"

@@ -84,7 +84,8 @@ def test_a_check_always_prints_exactly_one_line(detail, capsys):
         (None, "26.1, npm none", "INFO a: <26.15.1>, npm <11>", True),
         (True, "12 CPUs", "PASS a: <8> CPUs (need >= 4)", False),
         (True, "0.83.0, user in clab_admins", "PASS a: <29.10.2>, native engine", False),
-        (True, " CPUs", "PASS a: <8> CPUs", False),  # a value has to be there
+        (True, "12 CPUs and more", "PASS a: <8> CPUs", False),
+        (True, "/3 CPUs", "PASS a: <8>/3 CPUs", False),  # a value has to be there
         (True, "12 CPUsXneed", "PASS a: <8> CPUs.need", False),  # the spec has no patterns
         (True, "26.1", "INFO a: <26.15.1>", False),
         (None, "26.1", "PASS a: <26.15.1>", False),
