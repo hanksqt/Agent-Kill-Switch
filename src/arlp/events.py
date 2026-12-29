@@ -22,7 +22,8 @@ class EventLog:
         self._clock = clock
 
     def write(self, event: str, **fields: object) -> None:
-        line = {"t": round(self._clock(), 4), "node": self._node, "event": event, **fields}
+        own = {"t": round(self._clock(), 4), "node": self._node, "event": event}
+        line = {**own, **fields, **own}  # no field can take the place of these three
         try:
             self._stream.write(json.dumps(line, default=str) + "\n")
             self._stream.flush()

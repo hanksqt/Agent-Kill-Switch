@@ -1,4 +1,7 @@
-"""Who may import whom (Section 5.2). The files are only read, nothing is imported."""
+"""Who may import whom (Section 5.2). The files are only read, nothing is imported.
+
+This finds mistakes, not tricks: it does not follow a module through a variable or getattr().
+"""
 
 import ast
 import sys
@@ -42,12 +45,26 @@ FOR_THE_CORE = {"arlp.core", "arlp.names", "arlp.wire", "arlp.crypto.sign"}
 # These two load arlp.lab.switches by name. Anywhere else a name in a text could be any module
 BY_NAME = {"arlp.gateway.run", "arlp.issuer.run"}
 LOADERS = {"importlib", "pkgutil", "runpy", "__import__"}
+# Modules that a module of arlp may have imported. The core may not take them from there
+OTHERS = {file.stem for file in (SOURCE / "arlp").rglob("*.py")} | set().union(*OUTSIDE.values())
 
 
 def layer(name):
     while name not in LAYERS:
         name = name.rpartition(".")[0]
     return LAYERS[name]
+
+
+def is_module(name):
+    path = SOURCE.joinpath(*name.split("."))
+    ours = Path(f"{path}.py").is_file() or (path / "__init__.py").is_file()
+    return ours or name == "collections.abc"  # the only one inside of another that CORE has
+
+
+def package_of(module, node):
+    """What `from ... import` takes its names from."""
+    base = ".".join(module.split(".")[: -node.level]) if node.level else ""
+    return ".".join(filter(None, [base, node.module]))
 
 
 def imports(module, tree):
@@ -67,25 +84,34 @@ def imports(module, tree):
                 parts = alias.name.split(".")
                 whole = {".".join(parts[:n]): ".".join(parts[:n]) for n in range(1, len(parts) + 1)}
                 known |= {alias.asname: alias.name} if alias.asname else whole
+        elif isinstance(node, ast.ImportFrom):
+            names = {a.asname or a.name: f"{package_of(module, node)}.{a.name}" for a in node.names}
+            known |= {name: real for name, real in names.items() if is_module(real)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield alias.name, node not in later
         elif isinstance(node, ast.ImportFrom):
-            base = ".".join(module.split(".")[: -node.level]) if node.level else ""
-            package = ".".join(filter(None, [base, node.module]))
             for alias in node.names:
-                yield f"{package}.{alias.name}", node not in later
+                yield f"{package_of(module, node)}.{alias.name}", node not in later
         elif "__import__" in (getattr(node, "id", ""), getattr(node, "attr", "")):
             yield "__import__", node not in later
-        elif isinstance(node, ast.Attribute) and node.attr in LOADERS | sys.stdlib_module_names:
-            module_of_it = known.get(ast.unparse(node.value), node.attr)
-            if not f".{module_of_it}".endswith(f".{node.attr}"):  # time.time is no other module
-                yield f"{module_of_it}.{node.attr}", node not in later
+        elif isinstance(node, ast.Attribute):
+            owner = known.get(ast.unparse(node.value))
+            other = node.attr in LOADERS | sys.stdlib_module_names
+            other &= not f".{owner}".endswith(f".{node.attr}")  # time.time is no other module
+            if owner and (other or inside(owner, {"arlp"})):
+                yield f"{owner}.{node.attr}", node not in later
 
 
 def inside(name, modules):
     return any(f"{name}.".startswith(f"{module}.") for module in modules)
+
+
+def borrowed(name):
+    """Whether it is a module that another file has imported, like arlp.crypto.sign.keys."""
+    owner, _, last = name.rpartition(".")
+    return last in OTHERS and last != owner.rpartition(".")[2] and not is_module(name)
 
 
 def forbidden(module, source):
@@ -101,7 +127,7 @@ def forbidden(module, source):
         elif top == "arlp":
             lazy = module == "arlp.cli" and layer(name) == 7 and not at_the_top
             allowed = layer(name) <= own or lazy
-            allowed &= not core or inside(name, FOR_THE_CORE)
+            allowed &= not core or inside(name, FOR_THE_CORE) and not borrowed(name)
         elif LOADERS & {top, last}:
             allowed = module in BY_NAME or own >= 7
         elif top in sys.stdlib_module_names:
@@ -230,6 +256,21 @@ def test_an_init_file_counts_the_dots_from_its_own_package(tmp_path):
             "arlp.core.node",
             "import collections.abc\ncollections.abc.sys\n",
             ["collections.abc.sys"],
+        ),
+        # And everything of arlp can be reached through arlp itself
+        ("arlp.core.node", "import arlp.names\narlp.in_the_lab()\n", ["arlp.in_the_lab"]),
+        ("arlp.core.node", "import arlp.names\narlp.ROOT.exists()\n", ["arlp.ROOT"]),
+        ("arlp.core.node", "import arlp.names\narlp.clock.Clock()\n", ["arlp.clock"]),
+        ("arlp.core.node", "import arlp.names\narlp.names.check_name('a')\n", []),
+        ("arlp.core.node", "from arlp import names\nnames.time.time()\n", ["arlp.names.time"]),
+        ("arlp.session.fsm", "import arlp.names\narlp.lab.switches\n", ["arlp.lab"]),
+        ("arlp.gateway.app", "from importlib import util\n", ["importlib.util"]),
+        ("arlp.core.node", "from collections import abc\nabc.sys\n", ["collections.abc.sys"]),
+        ("arlp.core.node", "from arlp.crypto.sign import keys\n", ["arlp.crypto.sign.keys"]),
+        (
+            "arlp.core.node",
+            "from arlp.crypto.sign import cryptography\n",
+            ["arlp.crypto.sign.cryptography"],
         ),
         ("arlp.core.node", "import typing, enum\ntyping.cast(int, 5)\nenum.auto()\n", []),
         ("arlp.core.node", "from bisect import bisect\nreport.time\n", []),

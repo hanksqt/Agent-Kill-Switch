@@ -54,7 +54,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 655 passed
+PASS project.tests: 667 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
@@ -131,6 +131,9 @@ What comes later on purpose: the job `product` in `ci.yml` will also import `arl
 12. The ninth review found two:
    - The layer test did not see a module that is taken out of another one, as in `from typing import sys`.
    - `test_cli.py` did not say that parts of it come from Agent-Border-Router. I compared the functions of all files with that repo now, and it was the only one.
+13. The tenth review found two:
+   - The layer test did not see what a file reaches through `arlp` itself. After `import arlp.names`, the core could call `arlp.in_the_lab()`. The test follows such names now, and also modules that come out of another module of `arlp`. It does not follow a module through a variable or `getattr()`, and its first lines say so.
+   - A field called `t` or `node` could replace the time or the name of the node in the event log. No event has such a field, and now none can.
 
 ## Not proven
 

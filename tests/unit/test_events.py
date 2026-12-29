@@ -28,6 +28,12 @@ def test_every_event_is_one_json_object_per_line_with_time_node_and_name():
     assert json.loads(second)["why"] == "line\nbreak \u00e9"
 
 
+def test_no_field_replaces_the_time_or_the_node():
+    stream = io.StringIO()
+    EventLog("gw1.corp.example", stream, clock=lambda: 7).write("open", t=0, node="gw2")
+    assert json.loads(stream.getvalue()) == {"t": 7, "node": "gw1.corp.example", "event": "open"}
+
+
 def test_the_time_is_the_time_of_day():
     stream = io.StringIO()
     before = time.time()
