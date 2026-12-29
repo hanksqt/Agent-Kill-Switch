@@ -80,11 +80,11 @@ LAPTOP = {
     "uv --version": "uv 0.14.0",
     "uv sync --locked --all-extras --check": "",
     f"git -C {p0.SOURCE} cat-file -t 1e014c5": "commit",
-    "git check-ignore -v CLAUDE.md": ".gitignore:2:CLAUDE.md\tCLAUDE.md",
+    "git check-ignore -v --no-index CLAUDE.md": ".gitignore:2:CLAUDE.md\tCLAUDE.md",
     "git log --all --full-history --oneline -- CLAUDE.md": "",
     "git ls-files CLAUDE.md": "",
     "git rev-parse --is-shallow-repository": "false",
-    "git check-ignore -v .secrets/x run/x runs/x vendor/x": (
+    "git check-ignore -v --no-index .secrets/x run/x runs/x vendor/x": (
         ".gitignore:3:.secrets/\t.secrets/x\n.gitignore:5:/run/\trun/x\n"
         ".gitignore:6:/runs/\truns/x\n.gitignore:7:/vendor/\tvendor/x"
     ),
@@ -144,11 +144,17 @@ def vpn(*networks, **more):
         (p0.java, "25", "java", "openjdk 20.0.2 2023-07-18", "20, need 21 or newer"),
         (p0.kramdown, "1.7.31", "kramdown-rfc", "", "ruby-kramdown-rfc2629"),
         (p0.source, "has commit 1e014c5", "git -C", "", "has NO commit 1e014c5"),
-        (p0.claude_md, "ignored and not tracked", "git check-ignore -v", "", "NOT ignored"),
         (
             p0.claude_md,
             "ignored and not tracked",
-            "git check-ignore -v",
+            "git check-ignore -v --no-index",
+            "",
+            "NOT ignored",
+        ),
+        (
+            p0.claude_md,
+            "ignored and not tracked",
+            "git check-ignore -v --no-index",
             ".gitignore:9:!CLAUDE.md\tCLAUDE.md",  # git names the pattern that decided
             "NOT ignored",
         ),
@@ -162,7 +168,7 @@ def vpn(*networks, **more):
         (
             p0.private,
             "and vendor/x are",
-            "git check-ignore -v .s",
+            "git check-ignore -v --no-index .s",
             ".gitignore:3:.secrets/\t.secrets/x\n.git/info/exclude:7:run\trun/x\n"
             ".gitignore:6:/runs/\truns/x",
             "run/x vendor/x NOT ign",
@@ -467,3 +473,19 @@ def test_another_origin_or_a_history_apart_from_main_does_not(repo):
         assert p0.remote() == (True, f"{OURS}, branch main")
     git("remote", "remove", "origin")
     assert p0.remote() == (False, "origin is missing, branch main")
+
+
+def test_a_file_that_is_tracked_can_be_ignored_all_the_same(tmp_path, monkeypatch):
+    """Without --no-index, git says nothing about the pattern for such a file."""
+    monkeypatch.setattr("arlp.checks.common.ROOT", tmp_path)
+    (tmp_path / ".gitignore").write_text("CLAUDE.md\n")
+    (tmp_path / "CLAUDE.md").touch()
+    for command in (["init", "-q"], ["add", "-f", "CLAUDE.md"]):
+        subprocess.run(["git", *command], cwd=tmp_path, check=True)
+    assert p0.claude_md() == (False, "CLAUDE.md is ignored and TRACKED")
+
+
+def test_lines_that_the_spec_cannot_tell_apart_have_the_right_check():
+    """The spec only has a value there, so these two could trade places."""
+    checks = dict(p0.CHECKS)
+    assert (checks["java"], checks["kramdown-rfc"]) == (p0.java, p0.kramdown)

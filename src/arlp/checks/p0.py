@@ -231,8 +231,9 @@ def remote() -> tuple[bool, str]:
 
 def ignored_by_us(*paths: str) -> set[str]:
     """The paths that .gitignore keeps out. A setting of this laptop would not help others, and a
-    pattern that begins with ! lets a path in again."""
-    lines = sh("git", "check-ignore", "-v", *paths)
+    pattern that begins with ! lets a path in again. With --no-index, a file that is tracked by
+    mistake counts too."""
+    lines = sh("git", "check-ignore", "-v", "--no-index", *paths)
     return set(re.findall(r"^\.gitignore:\d+:[^!].*\t(.+)$", lines, re.M))
 
 

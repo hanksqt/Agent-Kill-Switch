@@ -83,6 +83,27 @@ def settings(row):
     return tomllib.loads("\n".join(re.findall(r"`(\w[\w-]* = [^`]+)`", cell))), cell
 
 
+def test_the_project_is_built_as_the_spec_says():
+    project, uv = PROJECT["project"], PROJECT["tool"]["uv"]
+    names = {
+        row: re.findall(r"`([^`]+)`", settings(row)[1])
+        for row in ("Name, version", "Python", "Build backend", "Dependencies", "Extra `lab`")
+    }
+    assert names["Name, version"] == [project["name"], uv["build-backend"]["module-name"]]
+    assert names["Python"] == [project["requires-python"]]
+    assert names["Build backend"][:1] == PROJECT["build-system"]["requires"]
+    assert settings("Build backend")[0] == uv.pop("build-backend")
+    assert settings("uv")[0] == uv
+    assert settings("Script")[0] == project["scripts"]
+
+    def without_versions(lines):
+        return sorted(line.partition("==")[0] for line in lines)
+
+    assert sorted(names["Dependencies"][:-1]) == without_versions(project["dependencies"])
+    assert names["Dependencies"][-1] == "=="
+    assert names["Extra `lab`"] == without_versions(project["optional-dependencies"]["lab"])
+
+
 def test_pytest_runs_as_the_spec_says():
     """Without one of these a test could be left out, hang or hide a warning."""
     wanted, cell = settings("pytest")
