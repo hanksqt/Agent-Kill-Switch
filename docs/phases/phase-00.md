@@ -1,0 +1,85 @@
+# Phase 0: Preflight, repo, tools
+
+## What it adds
+
+A repo that keeps private files out from its first commit, a locked Python environment, and `make check-p0`, which looks at the laptop and says what is missing. It also downloads the TLA+ tools for Phase 3 and compares them with a checksum before anything uses them.
+
+## Files
+
+| File | What for |
+|---|---|
+| `.gitignore` | The first commit. Keeps `CLAUDE.md`, `.secrets/`, keys, captures and everything the labs create out of git |
+| `LICENSE` | MIT, the same text as in my other repos |
+| `PROJECT_SPEC.md` | The plan for everything. Section 5.1 has `docs/phases/` now |
+| `pyproject.toml`, `uv.lock`, `.python-version` | Python 3.14.11 and 85 locked packages. The product needs 27 of them, the rest is for the lab, the tests and the draft |
+| `Makefile` | Every command a person or CI runs. `make help` lists them |
+| `scripts/fetch-tools.sh` | Downloads the TLA+ tools, Keycloak and the MCP example server into `vendor/`. This phase only runs the part for TLA+ |
+| `src/arlp/__init__.py` | The version, the path of the repo, and the exception that stands for "the lab is not running" |
+| `src/arlp/checks/report.py` | Runs a list of checks and prints one PASS, FAIL or INFO line for each |
+| `src/arlp/checks/__main__.py` | `python -m arlp.checks p0`, or `all` |
+| `src/arlp/checks/common.py` | What the checks share: run a command, run tests, ask GitHub for the last CI run, read a capture with TShark |
+| `src/arlp/checks/p0.py` | The 20 lines of `make check-p0` |
+| `tests/conftest.py` | Gives every test the marker of its folder, so `pytest -m local` runs `tests/local` and nothing else |
+| `tests/unit/checks/test_report.py`, `test_p0.py` | The format and the exit codes of a check, and the parts of the preflight check that have to decide something |
+| `specs/phase-0/plan.md` | The plan this phase was built from |
+
+The check harness, the preflight check and the download script come from Agent-Border-Router, commit `1e014c5`. Each file says so at the top.
+
+## Run it
+
+```
+make setup
+make tools-tla
+make lint test
+make check-p0
+```
+
+`make setup` needs uv 0.14.0. It installs everything into `.venv`. A second `make tools-tla` downloads nothing.
+
+## The gate
+
+`make check-p0` on December 28, 2026:
+
+```
+PASS machine.cpus: 8 logical CPUs (need >= 4)
+PASS machine.memory: 11.7 GiB, 10.9 GiB available (need >= 5)
+PASS kernel: 6.18.58.1-microsoft-standard-WSL2 with sch_netem
+PASS docker: 29.10.2, native engine
+PASS containerlab: 0.83.0, user in clab_admins
+PASS labs.other: no other containerlab lab is running
+PASS subnet: 172.20.50.0/24 is free
+PASS loopback: 127.1.1.2 and 127.3.8.2 can be bound
+PASS port: 61180 is outside ip_local_port_range 32768 60999
+PASS tshark: 4.6.4 with Lua, user is not root
+PASS java: 25
+PASS kramdown-rfc: 1.7.31
+PASS tools: tla2tools 1.8.0 in vendor/, checksum matches
+PASS python: uv 0.14.0, Python 3.14.11, uv sync clean
+PASS source: Agent-Border-Router has commit 1e014c5
+PASS git.remote: origin is hanksqt/Agent-Kill-Switch, branch main
+PASS git.claude_md: CLAUDE.md is ignored and not tracked
+PASS git.private: .secrets/x, run/x, runs/x and vendor/x are ignored
+INFO node: 26.15.1, npm 11.21.3, needed in Phase 12
+INFO skills: 20 of the skills of Section 0.2 found, missing: dataviz
+check-p0: PASS (18/18)
+```
+
+## Decisions
+
+| Decision | Reason |
+|---|---|
+| Every phase is built on its own branch, `feat/phase-N`, and then merged into `main` without a merge commit | `main` only gets work that has passed its check. The history stays a straight line |
+| `git.remote` asks whether the current branch has grown from `main`, and not whether it is `main` | The check has to work on the branch of a phase too. A history that has nothing in common with `main` still fails |
+| `make check-all` starts every phase in a process of its own and prints a line at the end that names the phases that failed | The checks of the later phases start a lab. It has to be gone before the next phase looks |
+| `python -m arlp.checks.common` names tests by their path below `tests/`, for example `unit/core/test_log` | Agent-Border-Router has all tests in one folder. Here they mirror `src/arlp`, and two files can have the same name |
+| `scripts/fetch-tools.sh mcp` stops with a message until Phase 12 | It installs the conformance kit from a lock file that comes in that phase. So `make tools` works from Phase 12 on, and until then it is `make tools-tla` |
+
+## Problems
+
+1. pytest stopped before the first test. pytest-asyncio 1.5.0 warns when `asyncio_default_fixture_loop_scope` is not set, and warnings are errors here. Section 5.4 of the spec did not have the setting. It is in `pyproject.toml` and in the spec now.
+2. The line `skills` says that `dataviz` is missing. That skill is built into Claude Code, so there is no `SKILL.md` for it in the folders where the check looks. The line is INFO and is never counted.
+
+## Not proven
+
+1. `scripts/fetch-tools.sh mcp` and `keycloak` have never run. Phase 12 needs them.
+2. The check was run on one laptop. I don't know what it says on another one.
