@@ -53,7 +53,7 @@ make check-p1
 
 ```
 PASS project.lint: ruff and mypy clean
-PASS project.tests: 504 passed
+PASS project.tests: 573 passed
 PASS project.layers: 17 modules, 0 forbidden imports, 3 of 3 planted ones found
 PASS project.structure: every module of layers 1 to 6 has its test file, no unknown folder
 PASS project.product: installed without the extra lab, arlp --help works, mcp cannot be imported
