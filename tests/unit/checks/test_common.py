@@ -75,7 +75,7 @@ def test_git_works_where_we_send_it_and_not_where_a_hook_came_from(tmp_path, mon
     monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "ours/.git/index"))
     ask = ("git", "-C", str(tmp_path / "other"), "symbolic-ref", "--short", "HEAD")
     assert common.sh(*ask) == "ours"
-    common.leave_git()
+    common.clean_environment()
     assert common.sh(*ask) == "other"
     assert "GIT_INDEX_FILE" not in os.environ
 
@@ -89,6 +89,18 @@ def test_neither_the_checks_nor_the_tests_keep_what_git_sets_for_a_hook(project,
     monkeypatch.setattr(checks, "phases", lambda: ["p0"])
     assert checks.main(["p0", "p1"]) == 64
     assert "GIT_DIR" not in os.environ
+
+
+@pytest.mark.parametrize("name", common.COLORS)
+def test_nothing_that_we_start_is_forced_to_print_in_color(project, monkeypatch, name):
+    """gh would put colors into its JSON, and Python into a traceback."""
+    (project / "unit/test_x.py").write_text(
+        f"import os\n\ndef test_x():\n    assert {name!r} not in os.environ\n"
+    )
+    monkeypatch.setenv(name, "1")
+    assert common.passed("tests/unit/test_x.py") == 1  # because of our conftest.py
+    common.clean_environment()
+    assert name not in os.environ
 
 
 def test_the_output_of_tests_that_pass(project):

@@ -43,11 +43,14 @@ def sh(*argv: str, failed: str = "", why: list[str] | None = None) -> str:
     return failed
 
 
-def leave_git() -> None:
-    """Forgets what git sets for its hooks and for `git rebase --exec`. With GIT_DIR and its
-    friends, every git that we start would work on the repository where this one began, whatever
-    folder we name."""
-    for name in sh("git", "rev-parse", "--local-env-vars").split():
+COLORS = ("FORCE_COLOR", "PYTHON_COLORS", "CLICOLOR_FORCE", "GH_FORCE_TTY")
+
+
+def clean_environment() -> None:
+    """Forgets what git sets for its hooks and for `git rebase --exec`, and orders to print in
+    color. With GIT_DIR and its friends, every git that we start would work on the repository
+    where this one began, whatever folder we name. And a color in an output is no JSON."""
+    for name in (*sh("git", "rev-parse", "--local-env-vars").split(), *COLORS):
         os.environ.pop(name, None)
 
 

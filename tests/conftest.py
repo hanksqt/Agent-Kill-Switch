@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from arlp.checks.common import leave_git
+from arlp.checks.common import clean_environment
 
 TESTS = Path(__file__).parent
-leave_git()
+clean_environment()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

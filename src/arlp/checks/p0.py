@@ -134,7 +134,8 @@ def subnet() -> tuple[bool, str]:
             options = net.get("Options") or {}
             bridge = options.get("com.docker.network.bridge.name", f"br-{net['Id'][:12]}")
             networks.pop(f"route via {bridge}", None)
-        networks[net["Name"]] = [config["Subnet"] for config in net["IPAM"]["Config"] or []]
+        pools = net["IPAM"]["Config"] or []
+        networks[net["Name"]] = [pool["Subnet"] for pool in pools if "Subnet" in pool]
     users = foreign_users(networks, LAB_SUBNET)
     return not users, f"{LAB_SUBNET} is {'used by ' + ', '.join(users) if users else 'free'}"
 

@@ -62,6 +62,7 @@ def test_lua_support_is_read_from_both_styles_of_tshark_version_text(text, versi
 BRIDGES = [
     {"Name": "bridge", "IPAM": {"Config": [{"Subnet": "172.17.0.0/16"}]}},
     {"Name": "none", "IPAM": {"Config": None}},
+    {"Name": "odd", "IPAM": {"Config": [{"Gateway": "10.0.0.1"}]}},
 ]
 ROUTES = [{"dst": "default", "dev": "eth0"}, {"dst": "172.17.0.0/16", "dev": "docker0"}]
 LAPTOP = {

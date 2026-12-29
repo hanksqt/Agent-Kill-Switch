@@ -93,7 +93,7 @@ keycloak() {
   echo "keycloak: $KEYCLOAK_VERSION unpacked"
 }
 
-case "${1:-}" in
+case "$*" in
   tla | mcp | keycloak) "$1" ;;
   all)
     tla

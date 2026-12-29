@@ -134,7 +134,9 @@ def test_all_gives_every_phase_a_process_of_its_own(monkeypatch, capsys, codes, 
         return subprocess.CompletedProcess(argv, left.pop(0))
 
     monkeypatch.setattr(command, "phases", lambda: ["p0", "p1", "p2"])
-    monkeypatch.setattr(command, "leave_git", lambda: None)  # it asks git, and run() is not git
+    monkeypatch.setattr(
+        command, "clean_environment", lambda: None
+    )  # it asks git, and run() is not git
     monkeypatch.setattr(subprocess, "run", run)
     assert command.main(["all"]) == code
     assert started == [[sys.executable, "-m", "arlp.checks", phase] for phase in ("p0", "p1", "p2")]

@@ -220,3 +220,6 @@ def test_all_of_them(repo):
 
 def test_an_unknown_tool_is_a_wrong_command(repo):
     assert fetch(repo, "java").returncode == 64
+    script = repo / "scripts/fetch-tools.sh"
+    two = subprocess.run(["bash", script, "tla", "mcp"], capture_output=True, text=True)
+    assert two.returncode == 64 and two.stderr.startswith("usage: ")
